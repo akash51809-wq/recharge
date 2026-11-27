@@ -1,0 +1,2962 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{PAGE_TITLE}} - Exchange</title>
+  <link rel="stylesheet" href="/assets/plugins/bootstrap/css/bootstrap.css">
+  <link rel="stylesheet" href="/assets/css/style.css">
+  <link rel="stylesheet" href="/assets/css/dark.css">
+  <link rel="stylesheet" href="/assets/css/skins.css">
+  <link rel="stylesheet" href="/assets/css/icons.css">
+  <link rel="stylesheet" href="/assets/iconfonts/font-awesome/css/font-awesome.min.css">
+  <style>
+    .api-page { --api-ink: #1e293b; --api-muted: #64748b; --api-line: #e2e8f0; --api-blue: #2563eb; color: var(--api-ink); font-family: inherit; }
+    
+    /* Top Banner Bar (matching reference image style) */
+    .api-header-banner {
+      background: #1e5ba8;
+      color: #ffffff;
+      padding: 10px 18px;
+      border-radius: 6px 6px 0 0;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13.5px;
+      font-weight: 600;
+    }
+    .api-header-banner .banner-title { display: flex; align-items: center; gap: 8px; font-size: 14.5px; font-weight: 700; }
+    .api-header-banner .banner-ip { font-size: 13.5px; letter-spacing: 0.3px; }
+    .api-header-banner .banner-ip strong { background: rgba(255,255,255,0.18); padding: 3px 8px; border-radius: 4px; font-family: monospace; font-size: 14px; }
+    
+    /* Main Table Container (matching reference image) */
+    .api-table-wrapper {
+      background: #fff;
+      border: 1px solid #cbd5e1;
+      border-top: none;
+      border-radius: 0 0 6px 6px;
+      overflow-x: auto;
+      box-shadow: 0 4px 14px rgba(0,0,0,0.04);
+      margin-bottom: 25px;
+    }
+    .api-ref-table {
+      width: 100%;
+      margin-bottom: 0;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+    .api-ref-table thead th {
+      background: #eef2e6;
+      color: #283618;
+      font-weight: 700;
+      font-size: 11.5px;
+      padding: 10px 8px;
+      border: 1px solid #cbd5e1;
+      text-align: left;
+      vertical-align: middle;
+      white-space: nowrap;
+    }
+    .api-ref-table tbody td {
+      padding: 8px;
+      border: 1px solid #cbd5e1;
+      vertical-align: middle;
+      background: #ffffff;
+      color: #1e293b;
+    }
+    .api-ref-table tbody tr:hover td {
+      background: #f8fafc;
+    }
+    
+    /* Custom Table Cells */
+    .btn-action-square {
+      border: 1px solid #475569;
+      background: #fff;
+      color: #334155;
+      width: 26px;
+      height: 26px;
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+      font-weight: bold;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+    .owner-info { font-weight: 600; line-height: 1.35; }
+    .name-info { line-height: 1.35; }
+    .name-info strong { display: block; font-size: 12.5px; color: #0f172a; margin-bottom: 2px; }
+    .callback-chip { font-size: 10.5px; color: #64748b; margin-top: 2px; }
+    .callback-chip a { color: #2563eb; text-decoration: none; word-break: break-all; }
+    .copy-icon { cursor: pointer; color: #475569; margin-left: 3px; font-size: 11px; }
+    .copy-icon:hover { color: #0284c7; }
+    .queue-chip { font-size: 11px; color: #16a34a; font-weight: 600; margin-top: 2px; }
+    .api-url-text {
+      font-family: monospace;
+      font-size: 11px;
+      max-width: 340px;
+      word-break: break-all;
+      color: #334155;
+      line-height: 1.35;
+    }
+    
+    /* Reference Action Buttons in Table */
+    .btn-tag-action {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: 4px;
+      background: #fff;
+      border: 1px solid #38bdf8;
+      color: #0284c7;
+      cursor: pointer;
+      display: inline-block;
+      white-space: nowrap;
+    }
+    .btn-tag-action:hover { background: #e0f2fe; }
+    .btn-tag-package { border-color: #64748b; color: #334155; }
+    .btn-tag-package:hover { background: #f1f5f9; }
+    .btn-tag-callback { border-color: #0284c7; color: #0284c7; font-size: 11px; padding: 4px 8px; }
+    
+    /* Toggle Switch (matching reference image) */
+    .switch-toggle {
+      position: relative;
+      display: inline-block;
+      width: 38px;
+      height: 20px;
+      margin-bottom: 0;
+      vertical-align: middle;
+    }
+    .switch-toggle input { opacity: 0; width: 0; height: 0; }
+    .switch-slider {
+      position: absolute;
+      cursor: pointer;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background-color: #94a3b8;
+      transition: .2s;
+      border-radius: 20px;
+    }
+    .switch-slider:before {
+      position: absolute;
+      content: "";
+      height: 14px;
+      width: 14px;
+      left: 3px;
+      bottom: 3px;
+      background-color: white;
+      transition: .2s;
+      border-radius: 50%;
+    }
+    input:checked + .switch-slider { background-color: #16a34a; }
+    input:checked + .switch-slider:before { transform: translateX(18px); }
+
+    .badge-approved { background: #15803d; color: #fff; font-size: 10.5px; font-weight: 700; padding: 3px 7px; border-radius: 4px; text-transform: uppercase; }
+
+    /* Collapsible Form Section */
+    .api-form-drawer { display: none; margin-bottom: 25px; }
+    .api-form-drawer.open { display: block; }
+    
+    .api-main-card { border: 1px solid var(--api-line); border-radius: 8px; box-shadow: 0 4px 18px rgba(0,0,0,0.04); background: #fff; overflow: hidden; }
+    .api-card-header { background: #f8fafc; border-bottom: 1px solid var(--api-line); padding: 12px 18px; display: flex; justify-content: space-between; align-items: center; }
+    .api-card-header h5 { margin: 0; font-weight: 700; color: #1e293b; font-size: 15px; }
+    
+    .api-layout-grid { display: flex; min-height: 520px; }
+    .api-sidebar-nav { width: 190px; min-width: 190px; background: #f1f5f9; border-right: 1px solid var(--api-line); padding: 10px 6px; display: flex; flex-direction: column; gap: 4px; }
+    .api-tab-btn { width: 100%; text-align: left; padding: 9px 12px; font-size: 12.5px; font-weight: 600; color: #475569; border: none; background: transparent; border-radius: 6px; cursor: pointer; transition: all 0.15s; display: flex; align-items: center; gap: 8px; }
+    .api-tab-btn:hover { background: #e2e8f0; color: #0f172a; }
+    .api-tab-btn.active { background: #2563eb; color: #ffffff; box-shadow: 0 2px 6px rgba(37, 99, 235, 0.3); }
+    .api-tab-btn i { font-size: 12px; width: 14px; text-align: center; }
+    
+    .api-content-area { flex: 1; padding: 18px 22px; background: #fff; overflow-x: hidden; }
+    .api-tab-pane { display: none; }
+    .api-tab-pane.active { display: block; }
+    
+    .form-group-compact { margin-bottom: 12px; }
+    .api-label { font-weight: 600; font-size: 12px; color: #334155; margin-bottom: 3px; display: flex; align-items: center; gap: 4px; }
+    .api-required { color: #dc2626; font-weight: 700; }
+    .api-control-compact { border: 1px solid #cbd5e1; border-radius: 5px; height: 36px; font-size: 12.5px; padding: 5px 10px; }
+    .api-control-compact:focus { border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15); }
+    textarea.api-control-compact { height: auto; min-height: 44px; }
+    
+    .api-url-input { border: 1px solid #dc2626; border-radius: 5px; min-height: 42px; font-size: 12.5px; font-family: monospace; }
+    .api-url-input:focus { border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15); }
+    .api-hint-red { font-size: 11px; color: #dc2626; margin-top: 2px; font-style: italic; }
+    .api-hint-success { font-size: 11px; color: #16a34a; margin-top: 2px; font-weight: 600; }
+    
+    .param-table { width: 100%; margin-bottom: 0; background: #fff; border: 1px solid var(--api-line); border-radius: 5px; overflow: hidden; }
+    .param-table th { background: #f8fafc; color: #475569; font-size: 11px; text-transform: uppercase; font-weight: 700; padding: 6px 8px; border: none; }
+    .param-table td { padding: 4px 6px; vertical-align: middle; border-top: 1px solid #f1f5f9; }
+    .param-table .form-control { height: 30px; font-size: 12px; padding: 3px 6px; }
+    
+    .api-json { background: #0f172a; color: #38bdf8; border-radius: 5px; padding: 10px 12px; max-height: 120px; overflow: auto; font: 11.5px/1.45 'Consolas', 'Courier New', monospace; white-space: pre-wrap; word-break: break-all; border: 1px solid #1e293b; margin-bottom: 0; }
+    .api-json.empty { color: #64748b; font-style: italic; }
+    .key-pill-badge { display: inline-block; background: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd; padding: 1px 6px; border-radius: 4px; font-size: 10.5px; margin: 2px; cursor: pointer; font-family: monospace; }
+    .key-pill-badge:hover { background: #0284c7; color: #fff; }
+    .balance-input-lg { font-size: 15px; font-weight: 700; color: #047857; background: #ecfdf5 !important; border: 1px solid #a7f3d0 !important; }
+    
+    .active-api-badge { background: #e0e7ff; color: #3730a3; border: 1px solid #c7d2fe; border-radius: 5px; padding: 5px 10px; font-size: 12px; display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+    .modal.show { display: block !important; background: rgba(15, 23, 42, 0.55); }
+    .modal-backdrop.show { opacity: 0.5; }
+  </style>
+  <script src="/assets/js/jquery-3.5.1.min.js"></script>
+  <script src="/assets/plugins/bootstrap/js/bootstrap.min.js"></script>
+</head>
+<body>
+  <div class="page"><div class="page-main">
+    {{USER_MENU}}
+
+    <main class="main-content"><div class="container api-page py-3">
+      
+      <!-- Top Whitelist IP Banner Bar (matching reference image) -->
+      <div class="api-header-banner">
+        <div class="banner-title">
+          <i class="fa fa-link"></i> API List
+        </div>
+        <div class="banner-ip">
+          Please Whitelist Our IP: <strong id="serverIpBanner">Loading...</strong> in Your Portal
+        </div>
+        <div>
+          <button type="button" class="btn btn-sm btn-light font-weight-bold px-3" id="btnToggleNewApi">
+            <i class="fa fa-plus text-primary mr-1"></i> New
+          </button>
+        </div>
+      </div>
+
+      <!-- Main API List Table (Real Data from Database, exactly like Reference Image) -->
+      <div class="api-table-wrapper">
+        <table class="api-ref-table">
+          <thead>
+            <tr>
+              <th style="width: 30px; text-align: center;">#</th>
+              <th style="width: 95px; text-align: center;">Actions</th>
+              <th style="width: 140px;">Owner Name</th>
+              <th style="width: 170px;">Name</th>
+              <th>APIUrl</th>
+              <th style="width: 80px; text-align: center;">OpCode</th>
+              <th style="width: 65px; text-align: center;">IsActive</th>
+              <th style="width: 85px; text-align: center;">IsAdminApproved</th>
+              <th style="width: 110px; text-align: center;">Callback Ip</th>
+            </tr>
+          </thead>
+          <tbody id="apiListTableBody">
+            <tr>
+              <td colspan="9" class="text-center py-4 text-muted">
+                <i class="fa fa-spinner fa-spin mr-1"></i> Loading API list from database...
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Collapsible API Configuration Drawer / Tabs (Opened via 'New' or 'Edit') -->
+      <div id="apiFormDrawer" class="api-form-drawer">
+        <div class="card api-main-card">
+          <div class="api-card-header d-flex justify-content-between align-items-center">
+            <h5 class="mb-0">
+              <i class="fa fa-sliders text-primary mr-2"></i>
+              <span id="drawerTitleText">API Configuration Form</span>
+              <span id="drawerModeBadge" class="badge badge-warning ml-2" style="display:none; font-size: 11px; padding: 4px 8px;">Edit Mode</span>
+            </h5>
+            <div>
+              <button type="button" class="btn btn-xs btn-outline-secondary mr-2" id="btnResetToNew" style="display:none; padding: 3px 8px; font-size: 11px;">
+                <i class="fa fa-plus text-success mr-1"></i> Switch to Add New
+              </button>
+              <button type="button" class="close" id="btnCloseDrawer" aria-label="Close" style="font-size: 20px;">
+                <span aria-hidden="true">&times;</span>
+              </button>
+            </div>
+          </div>
+          
+          <div class="api-layout-grid">
+            <!-- Left Column Sidebar Tabs -->
+            <div class="api-sidebar-nav" role="tablist">
+              <button type="button" class="api-tab-btn active" data-tab="balance-tab" role="tab" aria-selected="true">
+                <i class="fa fa-money"></i> Balance API
+              </button>
+              <button type="button" class="api-tab-btn" data-tab="recharge-tab" role="tab" aria-selected="false">
+                <i class="fa fa-bolt"></i> Recharge API
+              </button>
+              <button type="button" class="api-tab-btn" data-tab="status-tab" role="tab" aria-selected="false">
+                <i class="fa fa-search"></i> Status Check API
+              </button>
+              <button type="button" class="api-tab-btn" data-tab="dispute-tab" role="tab" aria-selected="false">
+                <i class="fa fa-exclamation-circle"></i> Dispute API
+              </button>
+              <button type="button" class="api-tab-btn" data-tab="callback-tab" role="tab" aria-selected="false">
+                <i class="fa fa-bullhorn"></i> Callback
+              </button>
+            </div>
+
+            <!-- Right Column Content Pane -->
+            <div class="api-content-area">
+              
+              <!-- TAB 1: Balance API -->
+              <div id="balance-tab" class="api-tab-pane active">
+                                <form id="balanceApiForm" novalidate>
+
+                  <!-- 1. PRE-CONFIGURED DEVELOPER API PRESET SELECTOR -->
+                  <div class="template-selector-box mb-3 p-3" style="background: linear-gradient(135deg, #f0fdf4 0%, #e0f2fe 100%); border: 1.5px solid #38bdf8; border-radius: 8px;">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                      <label class="api-label font-weight-bold text-dark mb-0" for="apiTemplateSelect" style="font-size: 13.5px;">
+                        <i class="fa fa-cubes text-primary mr-1"></i> <strong>Choose API Provider / Developer API</strong>
+                      </label>
+                      <span id="tplActiveBadge" class="badge badge-success px-2 py-1" style="display:none; font-size: 11px;">
+                        <i class="fa fa-check mr-1"></i> Pre-configured Template
+                      </span>
+                    </div>
+                    <select class="form-control api-control-compact font-weight-bold" id="apiTemplateSelect" style="border: 2px solid #2563eb; font-size: 13.5px; height: 38px; background: #ffffff;">
+                      <option value="custom">⚡ Manual / Custom API (Enter URLs Manually)</option>
+                    </select>
+                    <div id="tplDescriptionText" class="small text-muted mt-2 font-italic" style="display:none;"></div>
+                  </div>
+
+                  <!-- Name field BEFORE Enter Required Provider Credentials -->
+                  <div class="form-group form-group-compact">
+                    <label class="api-label" for="apiName">Name <span class="api-required">*</span></label>
+                    <input type="text" class="form-control api-control-compact font-weight-bold" id="apiName" required placeholder="Enter API Name (e.g. Robotic Exchange)" maxlength="100">
+                  </div>
+
+                  <!-- 2. QUICK CREDENTIALS BOX (Shown when a pre-configured template like Robotic Exchange is selected) -->
+                  <div id="quickCredentialsContainer" class="mb-3 p-3" style="display:none; background: #ffffff; border: 1.5px solid #93c5fd; border-radius: 8px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05);">
+                    <div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom">
+                      <h6 class="font-weight-bold text-primary mb-0" style="font-size: 13.5px;">
+                        <i class="fa fa-key text-warning mr-1"></i> Enter Required Provider Credentials
+                      </h6>
+                      <span class="badge badge-pill badge-primary px-2 py-1" style="font-size: 10.5px;">Auto Config Mode</span>
+                    </div>
+                    <div class="small text-muted mb-3">
+                      Aapko poora API add karne ki zaroorat nahi hai. Sirf apne provider ke credentials daliye, baki settings (Balance, Recharge, Status Check, Dispute & Operator codes) system apne se set kar lega:
+                    </div>
+                    <div id="quickCredentialInputs" class="row"></div>
+                  </div>
+
+                  <div id="manualFieldsContainer">
+                    <div class="form-group form-group-compact">
+                    <label class="api-label" for="apiUrl">API URL <span class="api-required">*</span></label>
+                    <textarea class="form-control api-url-input" id="apiUrl" rows="2" required placeholder="Enter API URL (e.g. https://provider.com/balance?userid=123&token=abc)"></textarea>
+                    <div id="urlHintMsg" class="api-hint-red">Paste full URL with query parameters — they will separate into PARAMETERS LIST below!</div>
+                  </div>
+
+                  <div class="form-row form-group-compact">
+                    <div class="form-group col-md-3 mb-2">
+                      <label class="api-label" for="apiUrlType">API Group / Option</label>
+                      <select class="form-control api-control-compact" id="apiUrlType">
+                        <option value="Balance URL" selected>Balance Check</option>
+                      </select>
+                    </div>
+                    <div class="form-group col-md-3 mb-2">
+                      <label class="api-label" for="requestType">Method Type <span class="api-required">*</span></label>
+                      <select class="form-control api-control-compact" id="requestType">
+                        <option value="GET" selected>GET</option>
+                        <option value="POST">POST</option>
+                        <option value="JSON">JSON</option>
+                      </select>
+                    </div>
+                    <div class="form-group col-md-3 mb-2">
+                      <label class="api-label" for="responseType">Response Type <span class="api-required">*</span></label>
+                      <select class="form-control api-control-compact" id="responseType">
+                        <option value="JSON" selected>JSON</option>
+                        <option value="XML">XML</option>
+                      </select>
+                    </div>
+                    <div class="form-group col-md-3 mb-2">
+                      <label class="api-label">&nbsp;</label>
+                      <button type="button" class="btn btn-success btn-block api-control-compact d-flex align-items-center justify-content-center font-weight-bold" id="btnFetchResponse">
+                        <i class="fa fa-refresh mr-1" id="fetchIcon"></i> Fetch Response
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="form-group form-group-compact">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                      <label class="api-label mb-0"><i class="fa fa-list-ul text-info mr-1"></i> PARAMETERS LIST</label>
+                      <button type="button" class="btn btn-xs btn-outline-primary" id="btnAddParam" style="font-size: 11px; padding: 2px 8px;">
+                        <i class="fa fa-plus"></i> Add Parameter
+                      </button>
+                    </div>
+                    <div class="table-responsive">
+                      <table class="table param-table">
+                        <thead>
+                          <tr>
+                            <th style="width: 45%;">Parameter Name (Key)</th>
+                            <th style="width: 45%;">Parameter Value</th>
+                            <th style="width: 10%; text-align: center;">Action</th>
+                          </tr>
+                        </thead>
+                        <tbody id="paramTableBody"></tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  <div class="form-group form-group-compact">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                      <label class="api-label mb-0"><i class="fa fa-terminal text-dark mr-1"></i> Response Received</label>
+                      <span id="fetchStatusArea" style="font-size: 11px;"></span>
+                    </div>
+                    <pre id="responseReceivedBox" class="api-json empty">Click "Fetch Response" above to make a live API call and view response here...</pre>
+                    <div id="detectedKeysArea" class="mt-1" style="display: none;">
+                      <span class="text-muted" style="font-size: 11px; font-weight: 600;">Detected Keys (click to use): </span>
+                      <div id="detectedKeysList" class="d-inline"></div>
+                    </div>
+                  </div>
+
+                  <div class="form-row form-group-compact">
+                    <div class="form-group col-md-6 mb-2">
+                      <label class="api-label" for="balanceKey">Key / Position For Balance <span class="api-required">*</span></label>
+                      <input type="text" class="form-control api-control-compact" id="balanceKey" required placeholder="e.g. balance or data.balance or 1">
+                    </div>
+                    <div class="form-group col-md-6 mb-2">
+                      <label class="api-label" for="balanceValue"><i class="fa fa-money text-success mr-1"></i> Balance</label>
+                      <input type="text" class="form-control api-control-compact balance-input-lg" id="balanceValue" readonly placeholder="0.00">
+                    </div>
+                  </div>
+
+                  </div>
+                  <div class="d-flex justify-content-end gap-2 mt-2 pt-2 border-top">
+                    <button type="button" class="btn btn-light btn-sm mr-2" id="btnCancelDrawer">Cancel</button>
+                    <button type="submit" class="btn btn-primary btn-sm px-4 font-weight-bold" id="btnSaveApi">
+                      <i class="fa fa-check-circle mr-1"></i> Save & Add to List
+                    </button>
+                  </div>
+                </form>
+              </div>
+
+              <!-- TAB 2: Recharge API -->
+              <div id="recharge-tab" class="api-tab-pane">
+                <form id="rechargeApiForm" novalidate>
+                  
+                  <div class="form-group form-group-compact">
+                    <label class="api-label" for="rechargeUrl">Recharge URL <span class="api-required">*</span></label>
+                    <textarea class="form-control api-url-input" id="rechargeUrl" rows="2" required placeholder="Enter Recharge API URL (e.g. https://provider.com/recharge?username=123&api_token=abc&number={MOBILE}&amount={AMOUNT}&operator={OPERATOR}&ref_id={TID})"></textarea>
+                    <div id="rechargeUrlHintMsg" class="api-hint-red">Paste full Recharge URL — query parameters will auto-populate below!</div>
+                  </div>
+
+                  <div class="form-row form-group-compact">
+                    <div class="form-group col-md-4 mb-2">
+                      <label class="api-label" for="rechargeRequestType">Request Type <span class="api-required">*</span></label>
+                      <select class="form-control api-control-compact" id="rechargeRequestType">
+                        <option value="GET" selected>GET</option>
+                        <option value="POST">POST</option>
+                        <option value="JSON">JSON</option>
+                      </select>
+                    </div>
+                    <div class="form-group col-md-4 mb-2">
+                      <label class="api-label" for="rechargeResponseType">Response Type <span class="api-required">*</span></label>
+                      <select class="form-control api-control-compact" id="rechargeResponseType">
+                        <option value="JSON" selected>JSON</option>
+                        <option value="XML">XML</option>
+                      </select>
+                    </div>
+                    <div class="form-group col-md-4 mb-2">
+                      <label class="api-label">&nbsp;</label>
+                      <button type="button" class="btn btn-success btn-block api-control-compact d-flex align-items-center justify-content-center font-weight-bold" id="btnRechargeFetchResponse">
+                        <i class="fa fa-refresh mr-1" id="rechargeFetchIcon"></i> Fetch Response
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="form-group form-group-compact">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                      <label class="api-label mb-0"><i class="fa fa-list-ul text-info mr-1"></i> PARAMETERS LIST</label>
+                      <button type="button" class="btn btn-xs btn-outline-primary" id="btnRechargeAddParam" style="font-size: 11px; padding: 2px 8px;">
+                        <i class="fa fa-plus"></i> Add Parameter
+                      </button>
+                    </div>
+                    <div class="table-responsive">
+                      <table class="table param-table">
+                        <thead>
+                          <tr>
+                            <th style="width: 45%;">Parameter Name (Key)</th>
+                            <th style="width: 45%;">Parameter Value</th>
+                            <th style="width: 10%; text-align: center;">Action</th>
+                          </tr>
+                        </thead>
+                        <tbody id="rechargeParamTableBody"></tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  <div class="form-group form-group-compact">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                      <label class="api-label mb-0"><i class="fa fa-terminal text-dark mr-1"></i> Response Received</label>
+                      <span id="rechargeFetchStatusArea" style="font-size: 11px;"></span>
+                    </div>
+                    <pre id="rechargeResponseBox" class="api-json empty">Click "Fetch Response" above to make a live test call and view response here...</pre>
+                    <div id="rechargeDetectedKeysArea" class="mt-1" style="display: none;">
+                      <span class="text-muted" style="font-size: 11px; font-weight: 600;">Detected Response Keys (click to use): </span>
+                      <div id="rechargeDetectedKeysList" class="d-inline"></div>
+                    </div>
+                  </div>
+
+                  <div class="card p-2 mb-2" style="background: #f8fafc; border: 1px solid var(--api-line); border-radius: 6px;">
+                    <div class="form-row">
+                      <div class="form-group col-md-4 mb-2">
+                        <label class="api-label" for="rechargeStatusKey">Key For Status <span class="api-required">*</span></label>
+                        <input type="text" class="form-control api-control-compact" id="rechargeStatusKey" required placeholder="e.g. status or STATUS">
+                      </div>
+                      <div class="form-group col-md-4 mb-2">
+                        <label class="api-label" for="rechargeSuccessCodes">Result Success <span class="api-required">*</span></label>
+                        <input type="text" class="form-control api-control-compact" id="rechargeSuccessCodes" required placeholder="e.g. SUCCESS or 1">
+                      </div>
+                      <div class="form-group col-md-4 mb-2">
+                        <label class="api-label" for="rechargeFailedCodes">Result Failure <span class="api-required">*</span></label>
+                        <input type="text" class="form-control api-control-compact" id="rechargeFailedCodes" required placeholder="e.g. FAILED or 0">
+                      </div>
+                    </div>
+                    <div class="form-row mt-1">
+                      <div class="form-group col-md-3 mb-1">
+                        <label class="api-label" for="rechargeSupplierIdKey">Key For Supplier ID</label>
+                        <input type="text" class="form-control api-control-compact" id="rechargeSupplierIdKey" placeholder="e.g. txnid or order_id">
+                      </div>
+                      <div class="form-group col-md-3 mb-1">
+                        <label class="api-label" for="rechargeOperatorIdKey">Key For Operator ID</label>
+                        <input type="text" class="form-control api-control-compact" id="rechargeOperatorIdKey" placeholder="e.g. op_ref or opt_id">
+                      </div>
+                      <div class="form-group col-md-3 mb-1">
+                        <label class="api-label" for="rechargeBalanceKey">Key For Balance</label>
+                        <input type="text" class="form-control api-control-compact" id="rechargeBalanceKey" placeholder="e.g. balance or rem_bal">
+                      </div>
+                      <div class="form-group col-md-3 mb-1">
+                        <label class="api-label" for="rechargeMarginKey">Key Received Margin</label>
+                        <input type="text" class="form-control api-control-compact" id="rechargeMarginKey" placeholder="e.g. margin or commission">
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="d-flex justify-content-end gap-2 mt-2 pt-2 border-top">
+                    <button type="submit" class="btn btn-primary btn-sm px-4 font-weight-bold" id="btnSaveRechargeApi">
+                      <i class="fa fa-save mr-1"></i> Update Recharge API
+                    </button>
+                  </div>
+                </form>
+              </div>
+
+              <!-- TAB 3: Status Check API -->
+              <div id="status-tab" class="api-tab-pane">
+                <form id="statusApiForm" novalidate>
+                  
+                  <div class="form-group form-group-compact">
+                    <label class="api-label" for="statusUrl">Status Check URL <span class="api-required">*</span></label>
+                    <textarea class="form-control api-url-input" id="statusUrl" rows="2" required placeholder="Enter Status Check URL (e.g. https://provider.com/status?username=123&api_token=abc&order_id={ORDER_ID})"></textarea>
+                    <div id="statusUrlHintMsg" class="api-hint-red">Paste full Status Check URL — query parameters will auto-populate below!</div>
+                  </div>
+
+                  <div class="form-row form-group-compact">
+                    <div class="form-group col-md-4 mb-2">
+                      <label class="api-label" for="statusRequestType">Request Type <span class="api-required">*</span></label>
+                      <select class="form-control api-control-compact" id="statusRequestType">
+                        <option value="GET" selected>GET</option>
+                        <option value="POST">POST</option>
+                        <option value="JSON">JSON</option>
+                      </select>
+                    </div>
+                    <div class="form-group col-md-4 mb-2">
+                      <label class="api-label" for="statusResponseType">Response Type <span class="api-required">*</span></label>
+                      <select class="form-control api-control-compact" id="statusResponseType">
+                        <option value="JSON" selected>JSON</option>
+                        <option value="XML">XML</option>
+                      </select>
+                    </div>
+                    <div class="form-group col-md-4 mb-2">
+                      <label class="api-label">&nbsp;</label>
+                      <button type="button" class="btn btn-success btn-block api-control-compact d-flex align-items-center justify-content-center font-weight-bold" id="btnStatusFetchResponse">
+                        <i class="fa fa-refresh mr-1" id="statusFetchIcon"></i> Fetch Response
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="form-group form-group-compact">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                      <label class="api-label mb-0"><i class="fa fa-list-ul text-info mr-1"></i> PARAMETERS LIST</label>
+                      <button type="button" class="btn btn-xs btn-outline-primary" id="btnStatusAddParam" style="font-size: 11px; padding: 2px 8px;">
+                        <i class="fa fa-plus"></i> Add Parameter
+                      </button>
+                    </div>
+                    <div class="table-responsive">
+                      <table class="table param-table">
+                        <thead>
+                          <tr>
+                            <th style="width: 45%;">Parameter Name (Key)</th>
+                            <th style="width: 45%;">Parameter Value</th>
+                            <th style="width: 10%; text-align: center;">Action</th>
+                          </tr>
+                        </thead>
+                        <tbody id="statusParamTableBody"></tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  <div class="form-group form-group-compact">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                      <label class="api-label mb-0"><i class="fa fa-terminal text-dark mr-1"></i> Response Received</label>
+                      <span id="statusFetchStatusArea" style="font-size: 11px;"></span>
+                    </div>
+                    <pre id="statusResponseBox" class="api-json empty">Click "Fetch Response" above to make a live test call and view response here...</pre>
+                    <div id="statusDetectedKeysArea" class="mt-1" style="display: none;">
+                      <span class="text-muted" style="font-size: 11px; font-weight: 600;">Detected Response Keys (click to use): </span>
+                      <div id="statusDetectedKeysList" class="d-inline"></div>
+                    </div>
+                  </div>
+
+                  <div class="card p-2 mb-2" style="background: #f8fafc; border: 1px solid var(--api-line); border-radius: 6px;">
+                    <div class="form-row">
+                      <div class="form-group col-md-4 mb-2">
+                        <label class="api-label" for="statusStatusKey">Key For Status <span class="api-required">*</span></label>
+                        <input type="text" class="form-control api-control-compact" id="statusStatusKey" required placeholder="e.g. status or STATUS">
+                      </div>
+                      <div class="form-group col-md-4 mb-2">
+                        <label class="api-label" for="statusSuccessCodes">Result Success <span class="api-required">*</span></label>
+                        <input type="text" class="form-control api-control-compact" id="statusSuccessCodes" required placeholder="e.g. SUCCESS or 1">
+                      </div>
+                      <div class="form-group col-md-4 mb-2">
+                        <label class="api-label" for="statusFailedCodes">Result Failure <span class="api-required">*</span></label>
+                        <input type="text" class="form-control api-control-compact" id="statusFailedCodes" required placeholder="e.g. FAILED or 0">
+                      </div>
+                    </div>
+                    <div class="form-row mt-1">
+                      <div class="form-group col-md-4 mb-2">
+                        <label class="api-label" for="statusOurRechargeIdKey">Key For Our Recharge ID</label>
+                        <input type="text" class="form-control api-control-compact" id="statusOurRechargeIdKey" placeholder="e.g. client_id or our_ref">
+                      </div>
+                      <div class="form-group col-md-4 mb-2">
+                        <label class="api-label" for="statusSupplierIdKey">Key For Supplier ID</label>
+                        <input type="text" class="form-control api-control-compact" id="statusSupplierIdKey" placeholder="e.g. txnid or order_id">
+                      </div>
+                      <div class="form-group col-md-4 mb-2">
+                        <label class="api-label" for="statusOperatorIdKey">Key For Operator ID</label>
+                        <input type="text" class="form-control api-control-compact" id="statusOperatorIdKey" placeholder="e.g. op_ref or opt_id">
+                      </div>
+                    </div>
+                    <div class="form-row mt-1">
+                      <div class="form-group col-md-6 mb-1">
+                        <label class="api-label" for="statusBalanceKey">Key For Balance</label>
+                        <input type="text" class="form-control api-control-compact" id="statusBalanceKey" placeholder="e.g. balance or rem_bal">
+                      </div>
+                      <div class="form-group col-md-6 mb-1">
+                        <label class="api-label" for="statusMarginKey">Key Received Margin</label>
+                        <input type="text" class="form-control api-control-compact" id="statusMarginKey" placeholder="e.g. margin or commission">
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="d-flex justify-content-end gap-2 mt-2 pt-2 border-top">
+                    <button type="submit" class="btn btn-primary btn-sm px-4 font-weight-bold" id="btnSaveStatusApi">
+                      <i class="fa fa-save mr-1"></i> Update Status Check API
+                    </button>
+                  </div>
+                </form>
+              </div>
+
+              <!-- TAB 4: Dispute API -->
+              <div id="dispute-tab" class="api-tab-pane">
+                <form id="disputeApiForm" novalidate>
+                  
+                  <div class="form-group form-group-compact">
+                    <label class="api-label" for="disputeUrl">Dispute URL <span class="api-required">*</span></label>
+                    <textarea class="form-control api-url-input" id="disputeUrl" rows="2" required placeholder="Enter Dispute API URL (e.g. https://provider.com/dispute?username=123&api_token=abc&order_id={ORDER_ID}&reason={REASON})"></textarea>
+                    <div id="disputeUrlHintMsg" class="api-hint-red">Paste full Dispute URL — query parameters will auto-populate below!</div>
+                  </div>
+
+                  <div class="form-row form-group-compact">
+                    <div class="form-group col-md-4 mb-2">
+                      <label class="api-label" for="disputeRequestType">Request Type <span class="api-required">*</span></label>
+                      <select class="form-control api-control-compact" id="disputeRequestType">
+                        <option value="GET" selected>GET</option>
+                        <option value="POST">POST</option>
+                        <option value="JSON">JSON</option>
+                      </select>
+                    </div>
+                    <div class="form-group col-md-4 mb-2">
+                      <label class="api-label" for="disputeResponseType">Response Type <span class="api-required">*</span></label>
+                      <select class="form-control api-control-compact" id="disputeResponseType">
+                        <option value="JSON" selected>JSON</option>
+                        <option value="XML">XML</option>
+                      </select>
+                    </div>
+                    <div class="form-group col-md-4 mb-2">
+                      <label class="api-label">&nbsp;</label>
+                      <button type="button" class="btn btn-success btn-block api-control-compact d-flex align-items-center justify-content-center font-weight-bold" id="btnDisputeFetchResponse">
+                        <i class="fa fa-refresh mr-1" id="disputeFetchIcon"></i> Fetch Response
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="form-group form-group-compact">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                      <label class="api-label mb-0"><i class="fa fa-list-ul text-info mr-1"></i> PARAMETERS LIST</label>
+                      <button type="button" class="btn btn-xs btn-outline-primary" id="btnDisputeAddParam" style="font-size: 11px; padding: 2px 8px;">
+                        <i class="fa fa-plus"></i> Add Parameter
+                      </button>
+                    </div>
+                    <div class="table-responsive">
+                      <table class="table param-table">
+                        <thead>
+                          <tr>
+                            <th style="width: 45%;">Parameter Name (Key)</th>
+                            <th style="width: 45%;">Parameter Value</th>
+                            <th style="width: 10%; text-align: center;">Action</th>
+                          </tr>
+                        </thead>
+                        <tbody id="disputeParamTableBody"></tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  <div class="form-group form-group-compact">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                      <label class="api-label mb-0"><i class="fa fa-terminal text-dark mr-1"></i> Response Received</label>
+                      <span id="disputeFetchStatusArea" style="font-size: 11px;"></span>
+                    </div>
+                    <pre id="disputeResponseBox" class="api-json empty">Click "Fetch Response" above to make a live test call and view response here...</pre>
+                    <div id="disputeDetectedKeysArea" class="mt-1" style="display: none;">
+                      <span class="text-muted" style="font-size: 11px; font-weight: 600;">Detected Response Keys (click to use): </span>
+                      <div id="disputeDetectedKeysList" class="d-inline"></div>
+                    </div>
+                  </div>
+
+                  <div class="card p-2 mb-2" style="background: #f8fafc; border: 1px solid var(--api-line); border-radius: 6px;">
+                    <div class="form-row">
+                      <div class="form-group col-md-6 mb-2">
+                        <label class="api-label" for="disputeStatusKey">Key For Status <span class="api-required">*</span></label>
+                        <input type="text" class="form-control api-control-compact" id="disputeStatusKey" required placeholder="e.g. status or res_code">
+                      </div>
+                      <div class="form-group col-md-6 mb-2">
+                        <label class="api-label" for="disputeDisputeIdKey">Key For Dispute ID</label>
+                        <input type="text" class="form-control api-control-compact" id="disputeDisputeIdKey" placeholder="e.g. dispute_id or ticket_id">
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="d-flex justify-content-end gap-2 mt-2 pt-2 border-top">
+                    <button type="submit" class="btn btn-primary btn-sm px-4 font-weight-bold" id="btnSaveDisputeApi">
+                      <i class="fa fa-save mr-1"></i> Update Dispute API
+                    </button>
+                  </div>
+                </form>
+              </div>
+
+              <!-- TAB 5: Callback -->
+              <div id="callback-tab" class="api-tab-pane">
+                <form id="callbackApiForm" novalidate>
+                  
+                  <!-- System Generated CallBack URL display -->
+                  <div class="card p-2 mb-2" style="background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 6px;">
+                    <label class="api-label mb-1" style="color: #166534;"><i class="fa fa-bullhorn text-success mr-1"></i> Your Server CallBack URL (Give this to your API provider):</label>
+                    <div class="input-group">
+                      <input type="text" class="form-control api-control-compact font-weight-bold" id="callbackSystemUrl" readonly style="background: #fff; color: #166534; font-family: monospace;" value="http://127.0.0.1:3000/CallBack/...">
+                      <div class="input-group-append">
+                        <button type="button" class="btn btn-sm btn-outline-success font-weight-bold px-3" id="btnCopyCallbackSystemUrl" style="font-size: 12px;">
+                          <i class="fa fa-copy mr-1"></i> Copy URL
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="form-group form-group-compact">
+                    <label class="api-label" for="callbackSampleUrl">Received Callback URL / Sample Test URL</label>
+                    <textarea class="form-control api-url-input" id="callbackSampleUrl" rows="2" placeholder="Paste sample callback URL or test payload (e.g. http://127.0.0.1:3000/CallBack/xxx?our_id=101&txn_id=TXN9988&op_id=OP7766&status=SUCCESS&balance=450.00&margin=2.50)"></textarea>
+                    <div id="callbackUrlHintMsg" class="api-hint-red">Paste a sample callback URL to test and auto-detect response keys!</div>
+                  </div>
+
+                  <div class="form-row form-group-compact">
+                    <div class="form-group col-md-4 mb-2">
+                      <label class="api-label" for="callbackRequestType">Expected Method</label>
+                      <select class="form-control api-control-compact" id="callbackRequestType">
+                        <option value="GET" selected>GET</option>
+                        <option value="POST">POST</option>
+                        <option value="JSON">JSON</option>
+                      </select>
+                    </div>
+                    <div class="form-group col-md-4 mb-2">
+                      <label class="api-label" for="callbackResponseType">Payload Format</label>
+                      <select class="form-control api-control-compact" id="callbackResponseType">
+                        <option value="JSON" selected>JSON</option>
+                        <option value="URL_PARAMS">URL Query Parameters</option>
+                        <option value="XML">XML</option>
+                      </select>
+                    </div>
+                    <div class="form-group col-md-4 mb-2">
+                      <label class="api-label">&nbsp;</label>
+                      <button type="button" class="btn btn-success btn-block api-control-compact d-flex align-items-center justify-content-center font-weight-bold" id="btnCallbackFetchResponse">
+                        <i class="fa fa-play mr-1" id="callbackFetchIcon"></i> Parse / Test Callback
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="form-group form-group-compact">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                      <label class="api-label mb-0"><i class="fa fa-terminal text-dark mr-1"></i> Response Received</label>
+                      <span id="callbackFetchStatusArea" style="font-size: 11px;"></span>
+                    </div>
+                    <pre id="callbackResponseBox" class="api-json empty">Click "Parse / Test Callback" above to view parsed response keys here...</pre>
+                    <div id="callbackDetectedKeysArea" class="mt-1" style="display: none;">
+                      <span class="text-muted" style="font-size: 11px; font-weight: 600;">Detected Callback Keys (click to use): </span>
+                      <div id="callbackDetectedKeysList" class="d-inline"></div>
+                    </div>
+                  </div>
+
+                  <div class="card p-2 mb-2" style="background: #f8fafc; border: 1px solid var(--api-line); border-radius: 6px;">
+                    <div class="form-row">
+                      <div class="form-group col-md-4 mb-2">
+                        <label class="api-label" for="callbackOurTxnIdKey">Our TXN Id (Recharge Id)</label>
+                        <input type="text" class="form-control api-control-compact" id="callbackOurTxnIdKey" placeholder="e.g. client_id or our_ref">
+                      </div>
+                      <div class="form-group col-md-4 mb-2">
+                        <label class="api-label" for="callbackSupplierTxnIdKey">Supplier's TXN Id</label>
+                        <input type="text" class="form-control api-control-compact" id="callbackSupplierTxnIdKey" placeholder="e.g. txnid or order_id">
+                      </div>
+                      <div class="form-group col-md-4 mb-2">
+                        <label class="api-label" for="callbackOperatorTxnIdKey">Operator's TXN Id</label>
+                        <input type="text" class="form-control api-control-compact" id="callbackOperatorTxnIdKey" placeholder="e.g. op_ref or opt_id">
+                      </div>
+                    </div>
+                    <div class="form-row mt-1">
+                      <div class="form-group col-md-4 mb-2">
+                        <label class="api-label" for="callbackStatusKey">Status Key <span class="api-required">*</span></label>
+                        <input type="text" class="form-control api-control-compact" id="callbackStatusKey" required placeholder="e.g. status or STATUS">
+                      </div>
+                      <div class="form-group col-md-4 mb-2">
+                        <label class="api-label" for="callbackSuccessValue">Success Value <span class="api-required">*</span></label>
+                        <input type="text" class="form-control api-control-compact" id="callbackSuccessValue" required placeholder="e.g. SUCCESS or 1">
+                      </div>
+                      <div class="form-group col-md-4 mb-2">
+                        <label class="api-label" for="callbackFailureValue">Failure Value <span class="api-required">*</span></label>
+                        <input type="text" class="form-control api-control-compact" id="callbackFailureValue" required placeholder="e.g. FAILED or 0">
+                      </div>
+                    </div>
+                    <div class="form-row mt-1">
+                      <div class="form-group col-md-6 mb-1">
+                        <label class="api-label" for="callbackBalanceKey">Balance Key</label>
+                        <input type="text" class="form-control api-control-compact" id="callbackBalanceKey" placeholder="e.g. balance or rem_bal">
+                      </div>
+                      <div class="form-group col-md-6 mb-1">
+                        <label class="api-label" for="callbackMarginKey">Margin Received Key</label>
+                        <input type="text" class="form-control api-control-compact" id="callbackMarginKey" placeholder="e.g. margin or commission">
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="d-flex justify-content-end gap-2 mt-2 pt-2 border-top">
+                    <button type="submit" class="btn btn-primary btn-sm px-4 font-weight-bold" id="btnSaveCallbackConfig">
+                      <i class="fa fa-save mr-1"></i> Update Callback Configuration
+                    </button>
+                  </div>
+                </form>
+              </div>
+
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Set Callback IP Modal -->
+      <div class="modal fade" id="callbackIpModal" tabindex="-1" role="dialog">
+        <div class="modal-dialog modal-dialog-centered" role="document">
+          <div class="modal-content">
+            <div class="modal-header">
+              <h5 class="modal-title font-weight-bold" style="font-size: 15px;"><i class="fa fa-shield text-info mr-1"></i> Set CallBack IP Whitelist</h5>
+              <button type="button" class="close" data-dismiss="modal"><span>&times;</span></button>
+            </div>
+            <div class="modal-body">
+              <input type="hidden" id="modalApiId">
+              <div class="form-group">
+                <label class="font-weight-bold" style="font-size: 13px;">Allowed Provider IP Address:</label>
+                <input type="text" class="form-control" id="modalIpInput" placeholder="e.g. 103.21.244.0 or comma separated IPs">
+                <small class="text-muted">Enter the provider server IP addresses allowed to send callback updates for this API.</small>
+              </div>
+            </div>
+            <div class="modal-footer">
+              <button type="button" class="btn btn-secondary btn-sm" data-dismiss="modal">Cancel</button>
+              <button type="button" class="btn btn-primary btn-sm px-3" id="btnSaveCallbackIp">Save IP</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- OpCode Mapping Configuration Modal -->
+      <div class="modal fade" id="opCodeModal" tabindex="-1" role="dialog" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-centered" role="document">
+          <div class="modal-content" style="border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,0.15);">
+            <div class="modal-header" style="background: #f8fafc; border-bottom: 1px solid #e2e8f0;">
+              <div>
+                <h5 class="modal-title font-weight-bold mb-1" style="font-size: 16px; color: #1e293b;">
+                  <i class="fa fa-code text-primary mr-1"></i> Operator Code (OpCode) Mapping
+                </h5>
+                <div class="small text-muted">
+                  API: <strong id="opCodeModalApiName" class="text-primary font-weight-bold"></strong> &nbsp;|&nbsp; Configure operator codes expected by this provider API (substitutes <code>{OPCODE}</code> in recharge URL/params).
+                </div>
+              </div>
+              <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+            </div>
+            <div class="modal-body p-3" style="max-height: 65vh; overflow-y: auto;">
+              <input type="hidden" id="opCodeModalApiId">
+              
+              <div class="d-flex justify-content-between align-items-center mb-3">
+                <div class="input-group input-group-sm" style="max-width: 280px;">
+                  <div class="input-group-prepend">
+                    <span class="input-group-text bg-white"><i class="fa fa-search text-muted"></i></span>
+                  </div>
+                  <input type="text" id="opCodeSearchInput" class="form-control" placeholder="Search operator or code...">
+                </div>
+                <div class="d-flex gap-2">
+                  <button type="button" class="btn btn-sm btn-outline-primary mr-2" id="btnLoadStandardOpCodes" title="Populate standard India Telecom & DTH operators">
+                    <i class="fa fa-refresh mr-1"></i> Add Standard Operators
+                  </button>
+                  <button type="button" class="btn btn-sm btn-success font-weight-bold" id="btnAddOpCodeRow">
+                    <i class="fa fa-plus mr-1"></i> Add Row
+                  </button>
+                </div>
+              </div>
+
+              <div class="table-responsive">
+                <table class="table table-bordered table-hover table-sm mb-0" id="opCodeTable" style="font-size: 12.5px;">
+                  <thead class="bg-light">
+                    <tr>
+                      <th style="width: 45%;">Operator Name / System Code (Input from Buyer / Order)</th>
+                      <th style="width: 45%;">Provider OpCode (Expected by this API Provider)</th>
+                      <th style="width: 10%; text-align: center;">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody id="opCodeTableBody">
+                    <!-- Populated dynamically -->
+                  </tbody>
+                </table>
+              </div>
+              <div id="opCodeNoResults" class="text-center py-3 text-muted" style="display:none;">
+                No matching operators found for your search.
+              </div>
+            </div>
+            <div class="modal-footer" style="background: #f8fafc; border-top: 1px solid #e2e8f0;">
+              <button type="button" class="btn btn-secondary btn-sm" data-dismiss="modal">Cancel</button>
+              <button type="button" class="btn btn-primary btn-sm px-4 font-weight-bold" id="btnSaveOpCodes">
+                <i class="fa fa-check-circle mr-1" id="saveOpCodesIcon"></i> Save OpCodes
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div></main>
+  </div></div>
+
+  <script>
+  (() => {
+    'use strict';
+    const $ = id => document.getElementById(String(id).replace(/^#/, ''));
+
+    function showModal(modalId) {
+      const id = String(modalId).replace(/^#/, '');
+      const el = document.getElementById(id);
+      if (!el) return;
+      if (window.jQuery && typeof window.jQuery(el).modal === 'function') {
+        window.jQuery(el).modal('show');
+        return;
+      }
+      el.classList.add('show');
+      el.style.display = 'block';
+      el.removeAttribute('aria-hidden');
+      el.setAttribute('aria-modal', 'true');
+      document.body.classList.add('modal-open');
+      let backdrop = document.getElementById('modal-backdrop-' + id);
+      if (!backdrop) {
+        backdrop = document.createElement('div');
+        backdrop.id = 'modal-backdrop-' + id;
+        backdrop.className = 'modal-backdrop fade show';
+        backdrop.onclick = () => hideModal(id);
+        document.body.appendChild(backdrop);
+      }
+    }
+
+    function hideModal(modalId) {
+      const id = String(modalId).replace(/^#/, '');
+      const el = document.getElementById(id);
+      if (!el) return;
+      if (window.jQuery && typeof window.jQuery(el).modal === 'function') {
+        try { window.jQuery(el).modal('hide'); } catch {}
+      }
+      el.classList.remove('show');
+      el.style.display = 'none';
+      el.setAttribute('aria-hidden', 'true');
+      el.removeAttribute('aria-modal');
+      document.body.classList.remove('modal-open');
+      const backdrop = document.getElementById('modal-backdrop-' + id);
+      if (backdrop) backdrop.remove();
+      document.querySelectorAll('.modal-backdrop').forEach(b => b.remove());
+    }
+
+    document.addEventListener('click', (e) => {
+      const dismissBtn = e.target.closest('[data-dismiss="modal"], .modal .close, .btn-modal-close');
+      if (dismissBtn) {
+        const modal = dismissBtn.closest('.modal');
+        if (modal) hideModal(modal.id);
+      }
+    });
+    const escapeHtml = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+    let currentResponseData = null;
+    let currentRechargeResponseData = null;
+    let currentStatusResponseData = null;
+    let currentDisputeResponseData = null;
+    let currentCallbackResponseData = null;
+    let savedApisList = [];
+    let editingApiId = null;
+      if ($('apiTemplateSelect')) $('apiTemplateSelect').value = 'custom';
+      if ($('quickCredentialsContainer')) $('quickCredentialsContainer').style.display = 'none';
+      if ($('manualFieldsContainer')) $('manualFieldsContainer').style.display = 'block';
+      if ($('tplActiveBadge')) $('tplActiveBadge').style.display = 'none';
+      if ($('tplDescriptionText')) $('tplDescriptionText').style.display = 'none';
+      
+
+        let developerTemplates = [];
+
+    async function loadDeveloperTemplates() {
+      try {
+        const res = await fetch('/api/developer-api-templates');
+        const data = await res.json();
+        if (res.ok && Array.isArray(data.items)) {
+          developerTemplates = data.items;
+          populateTemplateSelect();
+        }
+      } catch (err) {
+        console.warn('Could not load developer API templates:', err);
+      }
+    }
+
+    function populateTemplateSelect() {
+      const select = $('apiTemplateSelect');
+      if (!select) return;
+      select.innerHTML = '<option value="custom">⚡ Manual / Custom API (Enter URLs Manually)</option>';
+      developerTemplates.forEach(t => {
+        const opt = document.createElement('option');
+        opt.value = t.id;
+        opt.textContent = `${t.name} (by ${t.developer_name || 'Vendor'})`;
+        select.appendChild(opt);
+      });
+    }
+
+    function renderQuickCredentialFields(template, savedCreds = {}) {
+      const container = $('quickCredentialInputs');
+      container.innerHTML = '';
+      const reqs = Array.isArray(template.required_parameters) ? template.required_parameters : [];
+      reqs.forEach(p => {
+        const col = document.createElement('div');
+        col.className = 'form-group col-md-6 mb-2';
+        const label = document.createElement('label');
+        label.className = 'api-label font-weight-bold';
+        label.htmlFor = 'cred_' + p.key;
+        label.innerHTML = `${escapeHtml(p.label || p.key)} ${p.required ? '<span class="text-danger">*</span>' : ''}`;
+        col.appendChild(label);
+
+        const curVal = savedCreds[p.key] !== undefined ? savedCreds[p.key] : (p.default || '');
+
+        if (p.type === 'select' && Array.isArray(p.options) && p.options.length > 0) {
+          const sel = document.createElement('select');
+          sel.className = 'form-control api-control-compact';
+          sel.id = 'cred_' + p.key;
+          p.options.forEach(opt => {
+            const o = document.createElement('option');
+            o.value = opt.value;
+            o.textContent = opt.label;
+            if (String(opt.value) === String(curVal)) o.selected = true;
+            sel.appendChild(o);
+          });
+          col.appendChild(sel);
+        } else {
+          const input = document.createElement('input');
+          input.type = p.type === 'password' ? 'password' : 'text';
+          input.className = 'form-control api-control-compact';
+          input.id = 'cred_' + p.key;
+          input.placeholder = p.placeholder || `Enter ${p.label || p.key}`;
+          input.value = curVal;
+          if (p.required) input.required = true;
+          col.appendChild(input);
+        }
+
+        if (p.description) {
+          const help = document.createElement('small');
+          help.className = 'form-text text-muted';
+          help.textContent = p.description;
+          col.appendChild(help);
+        }
+        container.appendChild(col);
+      });
+    }
+
+    $('apiTemplateSelect').onchange = () => {
+      const val = $('apiTemplateSelect').value;
+      if (val === 'custom') {
+        $('quickCredentialsContainer').style.display = 'none';
+        $('manualFieldsContainer').style.display = 'block';
+        $('tplActiveBadge').style.display = 'none';
+        $('tplDescriptionText').style.display = 'none';
+      } else {
+        const tpl = developerTemplates.find(t => t.id === val);
+        if (!tpl) return;
+        $('quickCredentialsContainer').style.display = 'block';
+        $('manualFieldsContainer').style.display = 'none';
+        $('tplActiveBadge').style.display = 'inline-block';
+        $('tplDescriptionText').style.display = 'block';
+        $('tplDescriptionText').textContent = tpl.description || `${tpl.name} pre-configured API`;
+        if (!$('apiName').value.trim() || $('apiName').value === 'Easyrechargesolution') {
+          $('apiName').value = tpl.name;
+        }
+        renderQuickCredentialFields(tpl);
+      }
+    };
+
+
+
+    function resetFormToNew() {
+      editingApiId = null;
+      $('drawerTitleText').textContent = 'API Configuration Form';
+      $('drawerModeBadge').style.display = 'none';
+      $('btnResetToNew').style.display = 'none';
+      $('btnSaveApi').innerHTML = '<i class="fa fa-check-circle mr-1"></i> Save & Add to List';
+
+      // Reset Tab 1: Balance
+      $('balanceApiForm').reset();
+      setParametersList([]);
+      $('responseReceivedBox').className = 'api-json empty';
+      $('responseReceivedBox').textContent = 'Click "Fetch Response" above to make a live API call and view response here...';
+      $('detectedKeysArea').style.display = 'none';
+      $('fetchStatusArea').innerHTML = '';
+      currentResponseData = null;
+
+      // Reset Tab 2: Recharge
+      $('rechargeApiForm').reset();
+      setRechargeParametersList([]);
+      $('rechargeResponseBox').className = 'api-json empty';
+      $('rechargeResponseBox').textContent = 'Click "Fetch Response" above to make a live test call and view response here...';
+      $('rechargeDetectedKeysArea').style.display = 'none';
+      $('rechargeFetchStatusArea').innerHTML = '';
+      currentRechargeResponseData = null;
+
+      // Reset Tab 3: Status Check
+      $('statusApiForm').reset();
+      setStatusParametersList([]);
+      $('statusResponseBox').className = 'api-json empty';
+      $('statusResponseBox').textContent = 'Click "Fetch Response" above to make a live test call and view response here...';
+      $('statusDetectedKeysArea').style.display = 'none';
+      $('statusFetchStatusArea').innerHTML = '';
+      currentStatusResponseData = null;
+
+      // Reset Tab 4: Dispute
+      $('disputeApiForm').reset();
+      setDisputeParametersList([]);
+      $('disputeResponseBox').className = 'api-json empty';
+      $('disputeResponseBox').textContent = 'Click "Fetch Response" above to make a live test call and view response here...';
+      $('disputeDetectedKeysArea').style.display = 'none';
+      $('disputeFetchStatusArea').innerHTML = '';
+      currentDisputeResponseData = null;
+
+      // Reset Tab 5: Callback
+      $('callbackApiForm').reset();
+      $('callbackSystemUrl').value = `http://${window.location.host || '127.0.0.1:3000'}/CallBack/...`;
+      $('callbackResponseBox').className = 'api-json empty';
+      $('callbackResponseBox').textContent = 'Click "Parse / Test Callback" above to view parsed response keys here...';
+      $('callbackDetectedKeysArea').style.display = 'none';
+      $('callbackFetchStatusArea').innerHTML = '';
+      currentCallbackResponseData = null;
+
+      // Switch to Balance tab
+      switchToTab('balance-tab');
+    }
+
+    function switchToTab(tabId) {
+      document.querySelectorAll('.api-tab-btn').forEach(b => {
+        const isTarget = b.dataset.tab === tabId;
+        b.classList.toggle('active', isTarget);
+        b.setAttribute('aria-selected', isTarget ? 'true' : 'false');
+      });
+      document.querySelectorAll('.api-tab-pane').forEach(p => {
+        p.classList.toggle('active', p.id === tabId);
+      });
+    }
+
+    // --- Drawer Toggle for New API ---
+    $('btnToggleNewApi').onclick = () => {
+      const drawer = $('apiFormDrawer');
+      if (!drawer.classList.contains('open')) {
+        resetFormToNew();
+        drawer.classList.add('open');
+        drawer.scrollIntoView({ behavior: 'smooth' });
+      } else if (editingApiId) {
+        resetFormToNew();
+      } else {
+        drawer.classList.remove('open');
+      }
+    };
+    $('btnCloseDrawer').onclick = () => $('apiFormDrawer').classList.remove('open');
+    $('btnCancelDrawer').onclick = () => $('apiFormDrawer').classList.remove('open');
+    $('btnResetToNew').onclick = () => resetFormToNew();
+
+    // --- Tab Switching Logic ---
+    document.querySelectorAll('.api-tab-btn').forEach(btn => {
+      btn.onclick = () => switchToTab(btn.dataset.tab);
+    });
+
+    // ==========================================
+    // JSON & XML VALUE EXTRACTOR HELPER
+    // ==========================================
+    function extractValue(data, keyPath) {
+      if (data === null || data === undefined || !keyPath) return null;
+      const pathStr = String(keyPath).trim();
+      if (!pathStr) return null;
+
+      if (typeof data === 'object') {
+        const parts = pathStr.replace(/\[(\w+)\]/g, '.$1').split('.').map(p => p.trim()).filter(Boolean);
+        let cur = data;
+        for (const p of parts) {
+          if (cur === null || cur === undefined) return null;
+          if (typeof cur !== 'object') return null;
+          if (p in cur) {
+            cur = cur[p];
+          } else {
+            const lower = p.toLowerCase();
+            const found = Object.keys(cur).find(k => k.toLowerCase() === lower);
+            if (found) {
+              cur = cur[found];
+            } else if (Array.isArray(cur) && !isNaN(Number(p))) {
+              cur = cur[Number(p)];
+            } else {
+              return null;
+            }
+          }
+        }
+        if (cur === null || cur === undefined) return null;
+        if (typeof cur === 'object') {
+          for (const cand of ['balance', 'amount', 'bal', 'value', 'data']) {
+            if (cand in cur && typeof cur[cand] !== 'object') return String(cur[cand]);
+          }
+          return JSON.stringify(cur);
+        }
+        return String(cur);
+      }
+
+      if (typeof data === 'string') {
+        const text = data.trim();
+        if ((text.startsWith('{') && text.endsWith('}')) || (text.startsWith('[') && text.endsWith(']'))) {
+          try {
+            const parsed = JSON.parse(text);
+            const res = extractValue(parsed, keyPath);
+            if (res !== null) return res;
+          } catch {}
+        }
+        const cleanTag = pathStr.replace(/[<>]/g, '').trim();
+        const tagRegex = new RegExp(`<(?:[a-zA-Z0-9_]+:)?${cleanTag}[^>]*>([^<]+)<\\/(?:[a-zA-Z0-9_]+:)?${cleanTag}>`, 'i');
+        const match = text.match(tagRegex);
+        if (match && match[1]) return match[1].trim();
+
+        const attrRegex = new RegExp(`${cleanTag}\\s*=\\s*["']([^"']+)["']`, 'i');
+        const attrMatch = text.match(attrRegex);
+        if (attrMatch && attrMatch[1]) return attrMatch[1].trim();
+      }
+      return null;
+    }
+
+    function flattenKeys(data, prefix = '') {
+      let keys = [];
+      if (data && typeof data === 'object') {
+        if (Array.isArray(data)) {
+          if (prefix) keys.push(prefix);
+          data.slice(0, 3).forEach((item, idx) => {
+            keys = keys.concat(flattenKeys(item, prefix ? `${prefix}.${idx}` : `${idx}`));
+          });
+        } else {
+          for (const [k, v] of Object.entries(data)) {
+            const nextPrefix = prefix ? `${prefix}.${k}` : k;
+            keys.push(nextPrefix);
+            if (v && typeof v === 'object') {
+              keys = keys.concat(flattenKeys(v, nextPrefix));
+            }
+          }
+        }
+      }
+      return Array.from(new Set(keys));
+    }
+
+    // ==========================================
+    // 1. BALANCE API SCRIPTING
+    // ==========================================
+    function addParamRow(key = '', value = '') {
+      const tbody = $('paramTableBody');
+      const tr = document.createElement('tr');
+      tr.className = 'param-row';
+      tr.innerHTML = `
+        <td><input type="text" class="form-control param-key" placeholder="Key (e.g. userid, token)" value="${escapeHtml(key)}" maxlength="100"></td>
+        <td><input type="text" class="form-control param-val" placeholder="Value" value="${escapeHtml(value)}" maxlength="500"></td>
+        <td style="text-align: center;"><button type="button" class="btn btn-xs btn-outline-danger btn-remove-param" title="Remove" style="padding: 2px 6px;"><i class="fa fa-times"></i></button></td>
+      `;
+      tr.querySelector('.btn-remove-param').onclick = () => tr.remove();
+      tbody.appendChild(tr);
+    }
+
+    $('btnAddParam').onclick = () => addParamRow();
+
+    function getParametersList() {
+      const rows = Array.from($('paramTableBody').querySelectorAll('.param-row'));
+      return rows.map(r => ({
+        key: r.querySelector('.param-key').value.trim(),
+        value: r.querySelector('.param-val').value.trim()
+      })).filter(p => p.key);
+    }
+
+    function setParametersList(params) {
+      $('paramTableBody').innerHTML = '';
+      if (Array.isArray(params) && params.length > 0) {
+        params.forEach(p => addParamRow(p.key, p.value));
+      } else {
+        addParamRow();
+      }
+    }
+
+    let isInternalUrlSync = false;
+    function handleUrlInputOrPaste() {
+      if (isInternalUrlSync) return;
+      const rawUrl = $('apiUrl').value.trim();
+      if (!rawUrl) return;
+
+      try {
+        const parsed = new URL(rawUrl);
+        const searchParams = Array.from(parsed.searchParams.entries());
+        if (searchParams.length > 0) {
+          const params = searchParams.map(([k, v]) => ({ key: k, value: v }));
+          setParametersList(params);
+
+          const baseUrl = `${parsed.origin}${parsed.pathname}`;
+          isInternalUrlSync = true;
+          $('apiUrl').value = baseUrl;
+          isInternalUrlSync = false;
+
+          const hint = $('urlHintMsg');
+          hint.textContent = `✓ ${params.length} parameter(s) separated into PARAMETERS LIST below!`;
+          hint.className = 'api-hint-success';
+        }
+      } catch (e) {
+        if (rawUrl.includes('?')) {
+          const [base, query] = rawUrl.split('?');
+          try {
+            const sp = new URLSearchParams(query);
+            const params = Array.from(sp.entries()).map(([k, v]) => ({ key: k, value: v }));
+            if (params.length > 0) {
+              setParametersList(params);
+              isInternalUrlSync = true;
+              $('apiUrl').value = base;
+              isInternalUrlSync = false;
+
+              const hint = $('urlHintMsg');
+              hint.textContent = `✓ ${params.length} parameter(s) separated into PARAMETERS LIST below!`;
+              hint.className = 'api-hint-success';
+            }
+          } catch {}
+        }
+      }
+    }
+
+    $('apiUrl').addEventListener('paste', () => setTimeout(handleUrlInputOrPaste, 50));
+    $('apiUrl').addEventListener('change', handleUrlInputOrPaste);
+    $('apiUrl').addEventListener('blur', handleUrlInputOrPaste);
+
+    function updateExtractedBalance() {
+      const key = $('balanceKey').value.trim();
+      if (!key || currentResponseData === null) {
+        if (!key) $('balanceValue').value = '';
+        return;
+      }
+      const val = extractValue(currentResponseData, key);
+      $('balanceValue').value = val !== null ? val : 'Not Found';
+    }
+
+    $('balanceKey').addEventListener('input', updateExtractedBalance);
+
+    $('btnFetchResponse').onclick = async () => {
+      const url = $('apiUrl').value.trim();
+      if (!url) {
+        alert('Please enter Stock API URL first.');
+        $('apiUrl').focus();
+        return;
+      }
+
+      const requestType = $('requestType').value;
+      const responseType = $('responseType').value;
+      const parameters = getParametersList();
+      const balanceKey = $('balanceKey').value.trim();
+
+      const btn = $('btnFetchResponse');
+      const icon = $('fetchIcon');
+      const statusArea = $('fetchStatusArea');
+      const previewBox = $('responseReceivedBox');
+
+      btn.disabled = true;
+      icon.className = 'fa fa-spinner fa-spin mr-1';
+      statusArea.innerHTML = '<span class="text-muted"><i class="fa fa-spinner fa-spin"></i> Fetching...</span>';
+
+      try {
+        const response = await fetch('/api/seller/fetch-response', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ url, requestType, responseType, parameters, balanceKey })
+        });
+
+        const resData = await response.json();
+        if (!response.ok) throw new Error(resData.error || `HTTP ${response.status} Error`);
+
+        currentResponseData = resData.parsedData !== null ? resData.parsedData : resData.rawText;
+
+        previewBox.classList.remove('empty');
+        if (typeof currentResponseData === 'object') {
+          previewBox.textContent = JSON.stringify(currentResponseData, null, 2);
+        } else {
+          previewBox.textContent = String(resData.rawText || '');
+        }
+
+        const keysArea = $('detectedKeysArea');
+        const keysList = $('detectedKeysList');
+        if (typeof currentResponseData === 'object') {
+          const keys = flattenKeys(currentResponseData);
+          if (keys.length > 0) {
+            keysList.innerHTML = keys.map(k => `<span class="key-pill-badge" data-key="${escapeHtml(k)}">${escapeHtml(k)}</span>`).join(' ');
+            keysArea.style.display = 'block';
+
+            keysList.querySelectorAll('.key-pill-badge').forEach(pill => {
+              pill.onclick = () => {
+                $('balanceKey').value = pill.dataset.key;
+                updateExtractedBalance();
+              };
+            });
+
+            if (!balanceKey) {
+              const candidate = keys.find(k => /balance|amount|bal|wallet|stock/i.test(k));
+              if (candidate) $('balanceKey').value = candidate;
+            }
+          } else {
+            keysArea.style.display = 'none';
+          }
+        } else {
+          keysArea.style.display = 'none';
+        }
+
+        updateExtractedBalance();
+        statusArea.innerHTML = `<span class="badge badge-success"><i class="fa fa-check"></i> ${resData.status || 200} OK (${resData.latencyMs || 0}ms)</span>`;
+      } catch (err) {
+        statusArea.innerHTML = `<span class="badge badge-danger"><i class="fa fa-times"></i> ${escapeHtml(err.message)}</span>`;
+        previewBox.classList.remove('empty');
+        previewBox.textContent = `Error: ${err.message}`;
+      } finally {
+        btn.disabled = false;
+        icon.className = 'fa fa-refresh mr-1';
+      }
+    };
+
+    $('balanceApiForm').onsubmit = async (e) => {
+      e.preventDefault();
+      const name = $('apiName').value.trim();
+      const selectedTemplateId = $('apiTemplateSelect').value;
+      if (selectedTemplateId !== 'custom') {
+        const template = developerTemplates.find(t => t.id === selectedTemplateId);
+        if (!template) { alert('Selected template not found.'); return; }
+        if (!name) { alert('Please enter API Name.'); $('apiName').focus(); return; }
+
+        const credentials = {};
+        const reqs = Array.isArray(template.required_parameters) ? template.required_parameters : [];
+        for (const p of reqs) {
+          const el = $('cred_' + p.key);
+          const val = el ? el.value.trim() : '';
+          if (p.required && !val) {
+            alert('Please enter required parameter: ' + (p.label || p.key));
+            if (el) el.focus();
+            return;
+          }
+          credentials[p.key] = val;
+        }
+
+        const saveBtn = $('btnSaveApi');
+        saveBtn.disabled = true;
+        saveBtn.innerHTML = '<i class="fa fa-spinner fa-spin mr-1"></i> Connecting & Saving API...';
+
+        try {
+          const isUpdate = !!editingApiId;
+          const payload = {
+            name,
+            templateId: template.id,
+            templateName: template.name,
+            credentials,
+          };
+          const targetUrl = isUpdate ? `/api/seller/api-settings/${editingApiId}/update` : '/api/seller/api-settings';
+
+          const res = await fetch(targetUrl, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || 'Failed to save API settings.');
+
+          if (!isUpdate && data.id) {
+            editingApiId = data.id;
+            $('drawerTitleText').textContent = 'Edit API: ' + (name || 'API');
+            $('drawerModeBadge').style.display = 'inline-block';
+            $('btnResetToNew').style.display = 'inline-block';
+            $('btnSaveApi').innerHTML = '<i class="fa fa-save mr-1"></i> Update API Settings';
+            $('callbackSystemUrl').value = `http://${window.location.host || '127.0.0.1:3000'}/CallBack/${data.id}`;
+            alert(`✓ ${template.name} API saved successfully!\nLive Wallet Balance: ₹ ${data.balance || '0.00'}\nAll endpoints (Balance, Recharge, Status Check, Dispute) have been configured automatically!`);
+          } else {
+            $('drawerTitleText').textContent = 'Edit API: ' + (name || 'API');
+            alert(`✓ ${template.name} API updated successfully!\nLive Wallet Balance: ₹ ${data.balance || '0.00'}`);
+          }
+
+          await loadSavedApis();
+        } catch (err) {
+          alert('Error: ' + err.message);
+        } finally {
+          saveBtn.disabled = false;
+          saveBtn.innerHTML = editingApiId ? '<i class="fa fa-save mr-1"></i> Update API Settings' : '<i class="fa fa-check-circle mr-1"></i> Save & Add to List';
+        }
+        return;
+      }
+      const url = $('apiUrl').value.trim();
+      const urlType = $('apiUrlType').value;
+      const requestType = $('requestType').value;
+      const responseType = $('responseType').value;
+      const parameters = getParametersList();
+      const balanceKey = $('balanceKey').value.trim();
+
+      if (!name) { alert('Please enter API Name.'); $('apiName').focus(); return; }
+      if (!url) { alert('Please enter Stock API URL.'); $('apiUrl').focus(); return; }
+      if (!balanceKey) { alert('Please enter Key / Position For Balance.'); $('balanceKey').focus(); return; }
+
+      const saveBtn = $('btnSaveApi');
+      saveBtn.disabled = true;
+      saveBtn.innerHTML = '<i class="fa fa-spinner fa-spin mr-1"></i> Saving...';
+
+      try {
+        const isUpdate = !!editingApiId;
+        const payload = { name, urlType, requestType, responseType, url, parameters, balanceKey, mode: 'manual' };
+        const targetUrl = isUpdate ? `/api/seller/api-settings/${editingApiId}/update` : '/api/seller/api-settings';
+        
+        const res = await fetch(targetUrl, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed to save API settings.');
+
+        if (!isUpdate && data.id) {
+          editingApiId = data.id;
+          $('drawerTitleText').textContent = 'Edit API: ' + (name || 'API');
+          $('drawerModeBadge').style.display = 'inline-block';
+          $('btnResetToNew').style.display = 'inline-block';
+          $('btnSaveApi').innerHTML = '<i class="fa fa-save mr-1"></i> Update API Settings';
+          $('callbackSystemUrl').value = `http://${window.location.host || '127.0.0.1:3000'}/CallBack/${data.id}`;
+          alert(`✓ API saved successfully!\nLive Balance: ₹ ${data.balance || '0.00'}\nYou can now configure Recharge, Status Check, Dispute, and Callback tabs from the left menu.`);
+        } else {
+          alert(`✓ API updated successfully!\nLive Balance: ₹ ${data.balance || '0.00'}`);
+        }
+
+        await loadSavedApis();
+      } catch (err) {
+        alert(`Error: ${err.message}`);
+      } finally {
+        saveBtn.disabled = false;
+        saveBtn.innerHTML = editingApiId ? '<i class="fa fa-save mr-1"></i> Update API Settings' : '<i class="fa fa-check-circle mr-1"></i> Save & Add to List';
+      }
+    };
+
+    // ==========================================
+    // 2. RECHARGE API SCRIPTING
+    // ==========================================
+    function addRechargeParamRow(key = '', value = '') {
+      const tbody = $('rechargeParamTableBody');
+      const tr = document.createElement('tr');
+      tr.className = 'recharge-param-row';
+      tr.innerHTML = `
+        <td><input type="text" class="form-control param-key" placeholder="Key (e.g. mobile, amount, op)" value="${escapeHtml(key)}" maxlength="100"></td>
+        <td><input type="text" class="form-control param-val" placeholder="Value (e.g. 9876543210, 100, {MOBILE})" value="${escapeHtml(value)}" maxlength="500"></td>
+        <td style="text-align: center;"><button type="button" class="btn btn-xs btn-outline-danger btn-remove-param" title="Remove" style="padding: 2px 6px;"><i class="fa fa-times"></i></button></td>
+      `;
+      tr.querySelector('.btn-remove-param').onclick = () => tr.remove();
+      tbody.appendChild(tr);
+    }
+
+    $('btnRechargeAddParam').onclick = () => addRechargeParamRow();
+
+    function getRechargeParametersList() {
+      const rows = Array.from($('rechargeParamTableBody').querySelectorAll('.recharge-param-row'));
+      return rows.map(r => ({
+        key: r.querySelector('.param-key').value.trim(),
+        value: r.querySelector('.param-val').value.trim()
+      })).filter(p => p.key);
+    }
+
+    function setRechargeParametersList(params) {
+      $('rechargeParamTableBody').innerHTML = '';
+      if (Array.isArray(params) && params.length > 0) {
+        params.forEach(p => addRechargeParamRow(p.key, p.value));
+      } else {
+        addRechargeParamRow();
+      }
+    }
+
+    let isInternalRechargeUrlSync = false;
+    function handleRechargeUrlInputOrPaste() {
+      if (isInternalRechargeUrlSync) return;
+      const rawUrl = $('rechargeUrl').value.trim();
+      if (!rawUrl) return;
+
+      try {
+        const parsed = new URL(rawUrl);
+        const searchParams = Array.from(parsed.searchParams.entries());
+        if (searchParams.length > 0) {
+          const params = searchParams.map(([k, v]) => ({ key: k, value: v }));
+          setRechargeParametersList(params);
+
+          const baseUrl = `${parsed.origin}${parsed.pathname}`;
+          isInternalRechargeUrlSync = true;
+          $('rechargeUrl').value = baseUrl;
+          isInternalRechargeUrlSync = false;
+
+          const hint = $('rechargeUrlHintMsg');
+          hint.textContent = `✓ ${params.length} parameter(s) separated into PARAMETERS LIST below!`;
+          hint.className = 'api-hint-success';
+        }
+      } catch (e) {
+        if (rawUrl.includes('?')) {
+          const [base, query] = rawUrl.split('?');
+          try {
+            const sp = new URLSearchParams(query);
+            const params = Array.from(sp.entries()).map(([k, v]) => ({ key: k, value: v }));
+            if (params.length > 0) {
+              setRechargeParametersList(params);
+              isInternalRechargeUrlSync = true;
+              $('rechargeUrl').value = base;
+              isInternalRechargeUrlSync = false;
+
+              const hint = $('rechargeUrlHintMsg');
+              hint.textContent = `✓ ${params.length} parameter(s) separated into PARAMETERS LIST below!`;
+              hint.className = 'api-hint-success';
+            }
+          } catch {}
+        }
+      }
+    }
+
+    $('rechargeUrl').addEventListener('paste', () => setTimeout(handleRechargeUrlInputOrPaste, 50));
+    $('rechargeUrl').addEventListener('change', handleRechargeUrlInputOrPaste);
+    $('rechargeUrl').addEventListener('blur', handleRechargeUrlInputOrPaste);
+
+    $('btnRechargeFetchResponse').onclick = async () => {
+      const url = $('rechargeUrl').value.trim();
+      if (!url) { alert('Please enter Recharge URL first.'); $('rechargeUrl').focus(); return; }
+
+      const requestType = $('rechargeRequestType').value;
+      const responseType = $('rechargeResponseType').value;
+      const parameters = getRechargeParametersList();
+
+      const btn = $('btnRechargeFetchResponse');
+      const icon = $('rechargeFetchIcon');
+      const statusArea = $('rechargeFetchStatusArea');
+      const previewBox = $('rechargeResponseBox');
+
+      btn.disabled = true;
+      icon.className = 'fa fa-spinner fa-spin mr-1';
+      statusArea.innerHTML = '<span class="text-muted"><i class="fa fa-spinner fa-spin"></i> Fetching...</span>';
+
+      try {
+        const response = await fetch('/api/seller/fetch-response', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ url, requestType, responseType, parameters })
+        });
+
+        const resData = await response.json();
+        if (!response.ok) throw new Error(resData.error || `HTTP ${response.status} Error`);
+
+        currentRechargeResponseData = resData.parsedData !== null ? resData.parsedData : resData.rawText;
+
+        previewBox.classList.remove('empty');
+        if (typeof currentRechargeResponseData === 'object') {
+          previewBox.textContent = JSON.stringify(currentRechargeResponseData, null, 2);
+        } else {
+          previewBox.textContent = String(resData.rawText || '');
+        }
+
+        const keysArea = $('rechargeDetectedKeysArea');
+        const keysList = $('rechargeDetectedKeysList');
+        if (typeof currentRechargeResponseData === 'object') {
+          const keys = flattenKeys(currentRechargeResponseData);
+          if (keys.length > 0) {
+            keysList.innerHTML = keys.map(k => `<span class="key-pill-badge" data-key="${escapeHtml(k)}">${escapeHtml(k)}</span>`).join(' ');
+            keysArea.style.display = 'block';
+
+            keysList.querySelectorAll('.key-pill-badge').forEach(pill => {
+              pill.onclick = () => {
+                const k = pill.dataset.key;
+                if (!$('rechargeStatusKey').value && /status|code|res/i.test(k)) {
+                  $('rechargeStatusKey').value = k;
+                } else if (!$('rechargeSupplierIdKey').value && /order|txn|supp|id/i.test(k)) {
+                  $('rechargeSupplierIdKey').value = k;
+                } else if (!$('rechargeOperatorIdKey').value && /op|ref|tid/i.test(k)) {
+                  $('rechargeOperatorIdKey').value = k;
+                } else if (!$('rechargeBalanceKey').value && /bal/i.test(k)) {
+                  $('rechargeBalanceKey').value = k;
+                } else if (!$('rechargeMarginKey').value && /margin|comm/i.test(k)) {
+                  $('rechargeMarginKey').value = k;
+                } else {
+                  $('rechargeStatusKey').value = k;
+                }
+              };
+            });
+
+            if (!$('rechargeStatusKey').value) {
+              const statusCand = keys.find(k => /status|stat|code|responsecode/i.test(k));
+              if (statusCand) $('rechargeStatusKey').value = statusCand;
+            }
+          } else {
+            keysArea.style.display = 'none';
+          }
+        } else {
+          keysArea.style.display = 'none';
+        }
+
+        statusArea.innerHTML = `<span class="badge badge-success"><i class="fa fa-check"></i> ${resData.status || 200} OK (${resData.latencyMs || 0}ms)</span>`;
+      } catch (err) {
+        statusArea.innerHTML = `<span class="badge badge-danger"><i class="fa fa-times"></i> ${escapeHtml(err.message)}</span>`;
+        previewBox.classList.remove('empty');
+        previewBox.textContent = `Error: ${err.message}`;
+      } finally {
+        btn.disabled = false;
+        icon.className = 'fa fa-refresh mr-1';
+      }
+    };
+
+    $('rechargeApiForm').onsubmit = async (e) => {
+      e.preventDefault();
+      if (!editingApiId) {
+        alert('Please enter API Name and save Balance API first before updating Recharge API configuration.');
+        switchToTab('balance-tab');
+        $('apiName').focus();
+        return;
+      }
+
+      const url = $('rechargeUrl').value.trim();
+      if (!url) { alert('Please enter Recharge URL.'); $('rechargeUrl').focus(); return; }
+
+      const requestType = $('rechargeRequestType').value;
+      const responseType = $('rechargeResponseType').value;
+      const parameters = getRechargeParametersList();
+      const statusKey = $('rechargeStatusKey').value.trim();
+      const successCodes = $('rechargeSuccessCodes').value.trim();
+      const failedCodes = $('rechargeFailedCodes').value.trim();
+      const supplierIdKey = $('rechargeSupplierIdKey').value.trim();
+      const operatorIdKey = $('rechargeOperatorIdKey').value.trim();
+      const balanceKey = $('rechargeBalanceKey').value.trim();
+      const marginKey = $('rechargeMarginKey').value.trim();
+
+      if (!statusKey) { alert('Please enter Key For Status.'); $('rechargeStatusKey').focus(); return; }
+      if (!successCodes) { alert('Please enter Result Success code.'); $('rechargeSuccessCodes').focus(); return; }
+      if (!failedCodes) { alert('Please enter Result Failure code.'); $('rechargeFailedCodes').focus(); return; }
+
+      const saveBtn = $('btnSaveRechargeApi');
+      saveBtn.disabled = true;
+      saveBtn.innerHTML = '<i class="fa fa-spinner fa-spin mr-1"></i> Updating...';
+
+      try {
+        const payload = {
+          recharge: {
+            url, requestType, responseType, parameters, statusKey, successCodes,
+            failedCodes, supplierIdKey, operatorIdKey, balanceKey, marginKey
+          }
+        };
+
+        const res = await fetch(`/api/seller/api-settings/${editingApiId}/recharge-config`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed to update Recharge API.');
+
+        alert('✓ Recharge API configuration updated successfully!');
+        await loadSavedApis();
+      } catch (err) {
+        alert(`Error: ${err.message}`);
+      } finally {
+        saveBtn.disabled = false;
+        saveBtn.innerHTML = '<i class="fa fa-save mr-1"></i> Update Recharge API';
+      }
+    };
+
+    // ==========================================
+    // 3. STATUS CHECK API SCRIPTING
+    // ==========================================
+    function addStatusParamRow(key = '', value = '') {
+      const tbody = $('statusParamTableBody');
+      const tr = document.createElement('tr');
+      tr.className = 'status-param-row';
+      tr.innerHTML = `
+        <td><input type="text" class="form-control param-key" placeholder="Key (e.g. order_id, ref_id)" value="${escapeHtml(key)}" maxlength="100"></td>
+        <td><input type="text" class="form-control param-val" placeholder="Value (e.g. 12345, {ORDER_ID})" value="${escapeHtml(value)}" maxlength="500"></td>
+        <td style="text-align: center;"><button type="button" class="btn btn-xs btn-outline-danger btn-remove-param" title="Remove" style="padding: 2px 6px;"><i class="fa fa-times"></i></button></td>
+      `;
+      tr.querySelector('.btn-remove-param').onclick = () => tr.remove();
+      tbody.appendChild(tr);
+    }
+
+    $('btnStatusAddParam').onclick = () => addStatusParamRow();
+
+    function getStatusParametersList() {
+      const rows = Array.from($('statusParamTableBody').querySelectorAll('.status-param-row'));
+      return rows.map(r => ({
+        key: r.querySelector('.param-key').value.trim(),
+        value: r.querySelector('.param-val').value.trim()
+      })).filter(p => p.key);
+    }
+
+    function setStatusParametersList(params) {
+      $('statusParamTableBody').innerHTML = '';
+      if (Array.isArray(params) && params.length > 0) {
+        params.forEach(p => addStatusParamRow(p.key, p.value));
+      } else {
+        addStatusParamRow();
+      }
+    }
+
+    let isInternalStatusUrlSync = false;
+    function handleStatusUrlInputOrPaste() {
+      if (isInternalStatusUrlSync) return;
+      const rawUrl = $('statusUrl').value.trim();
+      if (!rawUrl) return;
+
+      try {
+        const parsed = new URL(rawUrl);
+        const searchParams = Array.from(parsed.searchParams.entries());
+        if (searchParams.length > 0) {
+          const params = searchParams.map(([k, v]) => ({ key: k, value: v }));
+          setStatusParametersList(params);
+
+          const baseUrl = `${parsed.origin}${parsed.pathname}`;
+          isInternalStatusUrlSync = true;
+          $('statusUrl').value = baseUrl;
+          isInternalStatusUrlSync = false;
+
+          const hint = $('statusUrlHintMsg');
+          hint.textContent = `✓ ${params.length} parameter(s) separated into PARAMETERS LIST below!`;
+          hint.className = 'api-hint-success';
+        }
+      } catch (e) {
+        if (rawUrl.includes('?')) {
+          const [base, query] = rawUrl.split('?');
+          try {
+            const sp = new URLSearchParams(query);
+            const params = Array.from(sp.entries()).map(([k, v]) => ({ key: k, value: v }));
+            if (params.length > 0) {
+              setStatusParametersList(params);
+              isInternalStatusUrlSync = true;
+              $('statusUrl').value = base;
+              isInternalStatusUrlSync = false;
+
+              const hint = $('statusUrlHintMsg');
+              hint.textContent = `✓ ${params.length} parameter(s) separated into PARAMETERS LIST below!`;
+              hint.className = 'api-hint-success';
+            }
+          } catch {}
+        }
+      }
+    }
+
+    $('statusUrl').addEventListener('paste', () => setTimeout(handleStatusUrlInputOrPaste, 50));
+    $('statusUrl').addEventListener('change', handleStatusUrlInputOrPaste);
+    $('statusUrl').addEventListener('blur', handleStatusUrlInputOrPaste);
+
+    $('btnStatusFetchResponse').onclick = async () => {
+      const url = $('statusUrl').value.trim();
+      if (!url) { alert('Please enter Status Check URL first.'); $('statusUrl').focus(); return; }
+
+      const requestType = $('statusRequestType').value;
+      const responseType = $('statusResponseType').value;
+      const parameters = getStatusParametersList();
+
+      const btn = $('btnStatusFetchResponse');
+      const icon = $('statusFetchIcon');
+      const statusArea = $('statusFetchStatusArea');
+      const previewBox = $('statusResponseBox');
+
+      btn.disabled = true;
+      icon.className = 'fa fa-spinner fa-spin mr-1';
+      statusArea.innerHTML = '<span class="text-muted"><i class="fa fa-spinner fa-spin"></i> Fetching...</span>';
+
+      try {
+        const response = await fetch('/api/seller/fetch-response', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ url, requestType, responseType, parameters })
+        });
+
+        const resData = await response.json();
+        if (!response.ok) throw new Error(resData.error || `HTTP ${response.status} Error`);
+
+        currentStatusResponseData = resData.parsedData !== null ? resData.parsedData : resData.rawText;
+
+        previewBox.classList.remove('empty');
+        if (typeof currentStatusResponseData === 'object') {
+          previewBox.textContent = JSON.stringify(currentStatusResponseData, null, 2);
+        } else {
+          previewBox.textContent = String(resData.rawText || '');
+        }
+
+        const keysArea = $('statusDetectedKeysArea');
+        const keysList = $('statusDetectedKeysList');
+        if (typeof currentStatusResponseData === 'object') {
+          const keys = flattenKeys(currentStatusResponseData);
+          if (keys.length > 0) {
+            keysList.innerHTML = keys.map(k => `<span class="key-pill-badge" data-key="${escapeHtml(k)}">${escapeHtml(k)}</span>`).join(' ');
+            keysArea.style.display = 'block';
+
+            keysList.querySelectorAll('.key-pill-badge').forEach(pill => {
+              pill.onclick = () => {
+                const k = pill.dataset.key;
+                if (!$('statusStatusKey').value && /status|code|res/i.test(k)) {
+                  $('statusStatusKey').value = k;
+                } else if (!$('statusOurRechargeIdKey').value && /client|our|recharge|ref/i.test(k)) {
+                  $('statusOurRechargeIdKey').value = k;
+                } else if (!$('statusSupplierIdKey').value && /order|txn|supp|id/i.test(k)) {
+                  $('statusSupplierIdKey').value = k;
+                } else if (!$('statusOperatorIdKey').value && /op|tid/i.test(k)) {
+                  $('statusOperatorIdKey').value = k;
+                } else if (!$('statusBalanceKey').value && /bal/i.test(k)) {
+                  $('statusBalanceKey').value = k;
+                } else if (!$('statusMarginKey').value && /margin|comm/i.test(k)) {
+                  $('statusMarginKey').value = k;
+                } else {
+                  $('statusStatusKey').value = k;
+                }
+              };
+            });
+
+            if (!$('statusStatusKey').value) {
+              const statusCand = keys.find(k => /status|stat|code|responsecode/i.test(k));
+              if (statusCand) $('statusStatusKey').value = statusCand;
+            }
+          } else {
+            keysArea.style.display = 'none';
+          }
+        } else {
+          keysArea.style.display = 'none';
+        }
+
+        statusArea.innerHTML = `<span class="badge badge-success"><i class="fa fa-check"></i> ${resData.status || 200} OK (${resData.latencyMs || 0}ms)</span>`;
+      } catch (err) {
+        statusArea.innerHTML = `<span class="badge badge-danger"><i class="fa fa-times"></i> ${escapeHtml(err.message)}</span>`;
+        previewBox.classList.remove('empty');
+        previewBox.textContent = `Error: ${err.message}`;
+      } finally {
+        btn.disabled = false;
+        icon.className = 'fa fa-refresh mr-1';
+      }
+    };
+
+    $('statusApiForm').onsubmit = async (e) => {
+      e.preventDefault();
+      if (!editingApiId) {
+        alert('Please enter API Name and save Balance API first before updating Status Check API configuration.');
+        switchToTab('balance-tab');
+        $('apiName').focus();
+        return;
+      }
+
+      const url = $('statusUrl').value.trim();
+      if (!url) { alert('Please enter Status Check URL.'); $('statusUrl').focus(); return; }
+
+      const requestType = $('statusRequestType').value;
+      const responseType = $('statusResponseType').value;
+      const parameters = getStatusParametersList();
+      const statusKey = $('statusStatusKey').value.trim();
+      const successCodes = $('statusSuccessCodes').value.trim();
+      const failedCodes = $('statusFailedCodes').value.trim();
+      const ourRechargeIdKey = $('statusOurRechargeIdKey').value.trim();
+      const supplierIdKey = $('statusSupplierIdKey').value.trim();
+      const operatorIdKey = $('statusOperatorIdKey').value.trim();
+      const balanceKey = $('statusBalanceKey').value.trim();
+      const marginKey = $('statusMarginKey').value.trim();
+
+      if (!statusKey) { alert('Please enter Key For Status.'); $('statusStatusKey').focus(); return; }
+      if (!successCodes) { alert('Please enter Result Success code.'); $('statusSuccessCodes').focus(); return; }
+      if (!failedCodes) { alert('Please enter Result Failure code.'); $('statusFailedCodes').focus(); return; }
+
+      const saveBtn = $('btnSaveStatusApi');
+      saveBtn.disabled = true;
+      saveBtn.innerHTML = '<i class="fa fa-spinner fa-spin mr-1"></i> Updating...';
+
+      try {
+        const payload = {
+          statusCheck: {
+            url, requestType, responseType, parameters, statusKey, successCodes,
+            failedCodes, ourRechargeIdKey, supplierIdKey, operatorIdKey, balanceKey, marginKey
+          }
+        };
+
+        const res = await fetch(`/api/seller/api-settings/${editingApiId}/status-config`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed to update Status Check API.');
+
+        alert('✓ Status Check API configuration updated successfully!');
+        await loadSavedApis();
+      } catch (err) {
+        alert(`Error: ${err.message}`);
+      } finally {
+        saveBtn.disabled = false;
+        saveBtn.innerHTML = '<i class="fa fa-save mr-1"></i> Update Status Check API';
+      }
+    };
+
+    // ==========================================
+    // 4. DISPUTE API SCRIPTING
+    // ==========================================
+    function addDisputeParamRow(key = '', value = '') {
+      const tbody = $('disputeParamTableBody');
+      const tr = document.createElement('tr');
+      tr.className = 'dispute-param-row';
+      tr.innerHTML = `
+        <td><input type="text" class="form-control param-key" placeholder="Key (e.g. order_id, reason)" value="${escapeHtml(key)}" maxlength="100"></td>
+        <td><input type="text" class="form-control param-val" placeholder="Value (e.g. 12345, {ORDER_ID})" value="${escapeHtml(value)}" maxlength="500"></td>
+        <td style="text-align: center;"><button type="button" class="btn btn-xs btn-outline-danger btn-remove-param" title="Remove" style="padding: 2px 6px;"><i class="fa fa-times"></i></button></td>
+      `;
+      tr.querySelector('.btn-remove-param').onclick = () => tr.remove();
+      tbody.appendChild(tr);
+    }
+
+    $('btnDisputeAddParam').onclick = () => addDisputeParamRow();
+
+    function getDisputeParametersList() {
+      const rows = Array.from($('disputeParamTableBody').querySelectorAll('.dispute-param-row'));
+      return rows.map(r => ({
+        key: r.querySelector('.param-key').value.trim(),
+        value: r.querySelector('.param-val').value.trim()
+      })).filter(p => p.key);
+    }
+
+    function setDisputeParametersList(params) {
+      $('disputeParamTableBody').innerHTML = '';
+      if (Array.isArray(params) && params.length > 0) {
+        params.forEach(p => addDisputeParamRow(p.key, p.value));
+      } else {
+        addDisputeParamRow();
+      }
+    }
+
+    let isInternalDisputeUrlSync = false;
+    function handleDisputeUrlInputOrPaste() {
+      if (isInternalDisputeUrlSync) return;
+      const rawUrl = $('disputeUrl').value.trim();
+      if (!rawUrl) return;
+
+      try {
+        const parsed = new URL(rawUrl);
+        const searchParams = Array.from(parsed.searchParams.entries());
+        if (searchParams.length > 0) {
+          const params = searchParams.map(([k, v]) => ({ key: k, value: v }));
+          setDisputeParametersList(params);
+
+          const baseUrl = `${parsed.origin}${parsed.pathname}`;
+          isInternalDisputeUrlSync = true;
+          $('disputeUrl').value = baseUrl;
+          isInternalDisputeUrlSync = false;
+
+          const hint = $('disputeUrlHintMsg');
+          hint.textContent = `✓ ${params.length} parameter(s) separated into PARAMETERS LIST below!`;
+          hint.className = 'api-hint-success';
+        }
+      } catch (e) {
+        if (rawUrl.includes('?')) {
+          const [base, query] = rawUrl.split('?');
+          try {
+            const sp = new URLSearchParams(query);
+            const params = Array.from(sp.entries()).map(([k, v]) => ({ key: k, value: v }));
+            if (params.length > 0) {
+              setDisputeParametersList(params);
+              isInternalDisputeUrlSync = true;
+              $('disputeUrl').value = base;
+              isInternalDisputeUrlSync = false;
+
+              const hint = $('disputeUrlHintMsg');
+              hint.textContent = `✓ ${params.length} parameter(s) separated into PARAMETERS LIST below!`;
+              hint.className = 'api-hint-success';
+            }
+          } catch {}
+        }
+      }
+    }
+
+    $('disputeUrl').addEventListener('paste', () => setTimeout(handleDisputeUrlInputOrPaste, 50));
+    $('disputeUrl').addEventListener('change', handleDisputeUrlInputOrPaste);
+    $('disputeUrl').addEventListener('blur', handleDisputeUrlInputOrPaste);
+
+    $('btnDisputeFetchResponse').onclick = async () => {
+      const url = $('disputeUrl').value.trim();
+      if (!url) { alert('Please enter Dispute URL first.'); $('disputeUrl').focus(); return; }
+
+      const requestType = $('disputeRequestType').value;
+      const responseType = $('disputeResponseType').value;
+      const parameters = getDisputeParametersList();
+
+      const btn = $('btnDisputeFetchResponse');
+      const icon = $('disputeFetchIcon');
+      const statusArea = $('disputeFetchStatusArea');
+      const previewBox = $('disputeResponseBox');
+
+      btn.disabled = true;
+      icon.className = 'fa fa-spinner fa-spin mr-1';
+      statusArea.innerHTML = '<span class="text-muted"><i class="fa fa-spinner fa-spin"></i> Fetching...</span>';
+
+      try {
+        const response = await fetch('/api/seller/fetch-response', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ url, requestType, responseType, parameters })
+        });
+
+        const resData = await response.json();
+        if (!response.ok) throw new Error(resData.error || `HTTP ${response.status} Error`);
+
+        currentDisputeResponseData = resData.parsedData !== null ? resData.parsedData : resData.rawText;
+
+        previewBox.classList.remove('empty');
+        if (typeof currentDisputeResponseData === 'object') {
+          previewBox.textContent = JSON.stringify(currentDisputeResponseData, null, 2);
+        } else {
+          previewBox.textContent = String(resData.rawText || '');
+        }
+
+        const keysArea = $('disputeDetectedKeysArea');
+        const keysList = $('disputeDetectedKeysList');
+        if (typeof currentDisputeResponseData === 'object') {
+          const keys = flattenKeys(currentDisputeResponseData);
+          if (keys.length > 0) {
+            keysList.innerHTML = keys.map(k => `<span class="key-pill-badge" data-key="${escapeHtml(k)}">${escapeHtml(k)}</span>`).join(' ');
+            keysArea.style.display = 'block';
+
+            keysList.querySelectorAll('.key-pill-badge').forEach(pill => {
+              pill.onclick = () => {
+                const k = pill.dataset.key;
+                if (!$('disputeStatusKey').value && /status|code|res/i.test(k)) {
+                  $('disputeStatusKey').value = k;
+                } else if (!$('disputeDisputeIdKey').value && /dispute|ticket|id|ref/i.test(k)) {
+                  $('disputeDisputeIdKey').value = k;
+                } else {
+                  $('disputeStatusKey').value = k;
+                }
+              };
+            });
+
+            if (!$('disputeStatusKey').value) {
+              const statusCand = keys.find(k => /status|stat|code|responsecode/i.test(k));
+              if (statusCand) $('disputeStatusKey').value = statusCand;
+            }
+          } else {
+            keysArea.style.display = 'none';
+          }
+        } else {
+          keysArea.style.display = 'none';
+        }
+
+        statusArea.innerHTML = `<span class="badge badge-success"><i class="fa fa-check"></i> ${resData.status || 200} OK (${resData.latencyMs || 0}ms)</span>`;
+      } catch (err) {
+        statusArea.innerHTML = `<span class="badge badge-danger"><i class="fa fa-times"></i> ${escapeHtml(err.message)}</span>`;
+        previewBox.classList.remove('empty');
+        previewBox.textContent = `Error: ${err.message}`;
+      } finally {
+        btn.disabled = false;
+        icon.className = 'fa fa-refresh mr-1';
+      }
+    };
+
+    $('disputeApiForm').onsubmit = async (e) => {
+      e.preventDefault();
+      if (!editingApiId) {
+        alert('Please enter API Name and save Balance API first before updating Dispute API configuration.');
+        switchToTab('balance-tab');
+        $('apiName').focus();
+        return;
+      }
+
+      const url = $('disputeUrl').value.trim();
+      if (!url) { alert('Please enter Dispute URL.'); $('disputeUrl').focus(); return; }
+
+      const requestType = $('disputeRequestType').value;
+      const responseType = $('disputeResponseType').value;
+      const parameters = getDisputeParametersList();
+      const statusKey = $('disputeStatusKey').value.trim();
+      const disputeIdKey = $('disputeDisputeIdKey').value.trim();
+
+      if (!statusKey) { alert('Please enter Key For Status.'); $('disputeStatusKey').focus(); return; }
+
+      const saveBtn = $('btnSaveDisputeApi');
+      saveBtn.disabled = true;
+      saveBtn.innerHTML = '<i class="fa fa-spinner fa-spin mr-1"></i> Updating...';
+
+      try {
+        const payload = {
+          dispute: {
+            url, requestType, responseType, parameters, statusKey, disputeIdKey
+          }
+        };
+
+        const res = await fetch(`/api/seller/api-settings/${editingApiId}/dispute-config`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed to update Dispute API.');
+
+        alert('✓ Dispute API configuration updated successfully!');
+        await loadSavedApis();
+      } catch (err) {
+        alert(`Error: ${err.message}`);
+      } finally {
+        saveBtn.disabled = false;
+        saveBtn.innerHTML = '<i class="fa fa-save mr-1"></i> Update Dispute API';
+      }
+    };
+
+    // ==========================================
+    // 5. CALLBACK / RESPONSE URL SCRIPTING
+    // ==========================================
+    $('btnCopyCallbackSystemUrl').onclick = () => {
+      const url = $('callbackSystemUrl').value;
+      if (url && !url.includes('...')) {
+        navigator.clipboard.writeText(url);
+        alert('✓ System CallBack URL copied to clipboard!\nProvide this URL to your recharge API provider.');
+      } else {
+        alert('Please save the API Name in "Balance API" first to get your active CallBack URL.');
+      }
+    };
+
+    $('btnCallbackFetchResponse').onclick = async () => {
+      const rawInput = $('callbackSampleUrl').value.trim();
+      const statusArea = $('callbackFetchStatusArea');
+      const previewBox = $('callbackResponseBox');
+      const keysArea = $('callbackDetectedKeysArea');
+      const keysList = $('callbackDetectedKeysList');
+
+      if (!rawInput) {
+        alert('Please enter a Sample Callback URL or JSON response to test/parse.');
+        $('callbackSampleUrl').focus();
+        return;
+      }
+
+      let parsedData = null;
+
+      if ((rawInput.startsWith('{') && rawInput.endsWith('}')) || (rawInput.startsWith('[') && rawInput.endsWith(']'))) {
+        try {
+          parsedData = JSON.parse(rawInput);
+        } catch (err) {
+          alert('Invalid JSON format: ' + err.message);
+          return;
+        }
+      } else if (rawInput.includes('?') || rawInput.includes('&') || rawInput.includes('=')) {
+        try {
+          let queryString = rawInput;
+          if (rawInput.includes('?')) {
+            queryString = rawInput.split('?')[1];
+          }
+          const sp = new URLSearchParams(queryString);
+          parsedData = Object.fromEntries(sp.entries());
+        } catch (e) {
+          parsedData = { raw: rawInput };
+        }
+      } else {
+        parsedData = { data: rawInput };
+      }
+
+      currentCallbackResponseData = parsedData;
+      previewBox.classList.remove('empty');
+      previewBox.textContent = JSON.stringify(parsedData, null, 2);
+
+      const keys = flattenKeys(parsedData);
+      if (keys.length > 0) {
+        keysList.innerHTML = keys.map(k => `<span class="key-pill-badge" data-key="${escapeHtml(k)}">${escapeHtml(k)}</span>`).join(' ');
+        keysArea.style.display = 'block';
+
+        keysList.querySelectorAll('.key-pill-badge').forEach(pill => {
+          pill.onclick = () => {
+            const k = pill.dataset.key;
+            if (!$('callbackOurTxnIdKey').value && /our|client|req|my_id|recharge_id/i.test(k)) {
+              $('callbackOurTxnIdKey').value = k;
+            } else if (!$('callbackSupplierTxnIdKey').value && /order|supp|txn|vendor|ack/i.test(k)) {
+              $('callbackSupplierTxnIdKey').value = k;
+            } else if (!$('callbackOperatorTxnIdKey').value && /op|operator|ref|tid|rrn/i.test(k)) {
+              $('callbackOperatorTxnIdKey').value = k;
+            } else if (!$('callbackStatusKey').value && /status|stat|code|res/i.test(k)) {
+              $('callbackStatusKey').value = k;
+            } else if (!$('callbackBalanceKey').value && /bal|wallet|rem/i.test(k)) {
+              $('callbackBalanceKey').value = k;
+            } else if (!$('callbackMarginKey').value && /margin|comm|profit/i.test(k)) {
+              $('callbackMarginKey').value = k;
+            } else {
+              $('callbackStatusKey').value = k;
+            }
+          };
+        });
+
+        const ourCand = keys.find(k => /our|client|req|my_id|recharge_id/i.test(k));
+        if (ourCand && !$('callbackOurTxnIdKey').value) $('callbackOurTxnIdKey').value = ourCand;
+
+        const suppCand = keys.find(k => /order|supp|txn|vendor|ack/i.test(k) && k !== ourCand);
+        if (suppCand && !$('callbackSupplierTxnIdKey').value) $('callbackSupplierTxnIdKey').value = suppCand;
+
+        const opCand = keys.find(k => /op|operator|ref|tid|rrn/i.test(k) && k !== suppCand && k !== ourCand);
+        if (opCand && !$('callbackOperatorTxnIdKey').value) $('callbackOperatorTxnIdKey').value = opCand;
+
+        const statusCand = keys.find(k => /status|stat|code|responsecode/i.test(k));
+        if (statusCand) {
+          if (!$('callbackStatusKey').value) $('callbackStatusKey').value = statusCand;
+          const statusVal = extractValue(parsedData, statusCand);
+          if (statusVal && !$('callbackSuccessValue').value) {
+            $('callbackSuccessValue').value = statusVal;
+            $('callbackFailureValue').value = /success|1|true/i.test(statusVal) ? 'FAILED' : '0';
+          }
+        }
+
+        const balCand = keys.find(k => /bal|rem_bal|wallet/i.test(k));
+        if (balCand && !$('callbackBalanceKey').value) $('callbackBalanceKey').value = balCand;
+
+        const marginCand = keys.find(k => /margin|comm/i.test(k));
+        if (marginCand && !$('callbackMarginKey').value) $('callbackMarginKey').value = marginCand;
+
+        if (!$('callbackSuccessValue').value) $('callbackSuccessValue').value = 'SUCCESS';
+        if (!$('callbackFailureValue').value) $('callbackFailureValue').value = 'FAILED';
+
+        statusArea.innerHTML = `<span class="badge badge-success"><i class="fa fa-check"></i> ${keys.length} Keys Detected</span>`;
+      } else {
+        keysArea.style.display = 'none';
+        statusArea.innerHTML = '<span class="badge badge-info">Parsed</span>';
+      }
+    };
+
+    $('callbackApiForm').onsubmit = async (e) => {
+      e.preventDefault();
+      if (!editingApiId) {
+        alert('Please enter API Name and save Balance API first before updating Callback configuration.');
+        switchToTab('balance-tab');
+        $('apiName').focus();
+        return;
+      }
+
+      const statusKey = $('callbackStatusKey').value.trim();
+      const successValue = $('callbackSuccessValue').value.trim();
+      const failureValue = $('callbackFailureValue').value.trim();
+      const ourTxnIdKey = $('callbackOurTxnIdKey').value.trim();
+      const supplierTxnIdKey = $('callbackSupplierTxnIdKey').value.trim();
+      const operatorTxnIdKey = $('callbackOperatorTxnIdKey').value.trim();
+      const balanceKey = $('callbackBalanceKey').value.trim();
+      const marginKey = $('callbackMarginKey').value.trim();
+      const sampleUrl = $('callbackSampleUrl').value.trim();
+      const requestType = $('callbackRequestType').value;
+      const responseType = $('callbackResponseType').value;
+
+      if (!statusKey) { alert('Please enter Status Key.'); $('callbackStatusKey').focus(); return; }
+      if (!successValue) { alert('Please enter Success Value.'); $('callbackSuccessValue').focus(); return; }
+      if (!failureValue) { alert('Please enter Failure Value.'); $('callbackFailureValue').focus(); return; }
+
+      const saveBtn = $('btnSaveCallbackConfig');
+      saveBtn.disabled = true;
+      saveBtn.innerHTML = '<i class="fa fa-spinner fa-spin mr-1"></i> Updating...';
+
+      try {
+        const payload = {
+          callback: {
+            ourTxnIdKey, supplierTxnIdKey, operatorTxnIdKey, statusKey,
+            successValue, failureValue, balanceKey, marginKey, sampleUrl,
+            requestType, responseType
+          }
+        };
+
+        const res = await fetch(`/api/seller/api-settings/${editingApiId}/callback-config`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed to update Callback configuration.');
+
+        alert('✓ CallBack / Response URL configuration updated successfully!');
+        await loadSavedApis();
+      } catch (err) {
+        alert(`Error: ${err.message}`);
+      } finally {
+        saveBtn.disabled = false;
+        saveBtn.innerHTML = '<i class="fa fa-save mr-1"></i> Update Callback Configuration';
+      }
+    };
+
+    // ==========================================
+    // MAIN API LIST TABLE LOADER (Real Database Data)
+    // ==========================================
+    async function loadSavedApis() {
+      const tbody = $('apiListTableBody');
+      try {
+        const res = await fetch('/api/seller/api-settings');
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+
+        savedApisList = data.items || [];
+        if (data.serverIp) {
+          $('serverIpBanner').textContent = data.serverIp;
+        }
+
+        if (savedApisList.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="9" class="text-center py-4 text-muted">No API configured yet. Click <strong>"+ New"</strong> button above to add your first API.</td></tr>';
+          return;
+        }
+
+        tbody.innerHTML = savedApisList.map((api, index) => {
+          const rowNum = index + 1;
+          const displayUrl = api.rechargeUrl || api.rawUrl || api.url || '';
+          const isChecked = api.isActive !== false ? 'checked' : '';
+          let approvedBadge = '<span class="badge" style="background-color: #ef4444; color: #fff; font-size: 11px; padding: 4px 8px; font-weight: 600; border-radius: 4px;">Waiting</span>';
+          if (api.approvalStatus === 'approved' || (api.isAdminApproved === true && api.approvalStatus !== 'rejected')) {
+            approvedBadge = '<span class="badge" style="background-color: #22c55e; color: #fff; font-size: 11px; padding: 4px 8px; font-weight: 600; border-radius: 4px;">Approved</span>';
+          } else if (api.approvalStatus === 'rejected') {
+            approvedBadge = `<span class="badge" style="background-color: #ef4444; color: #fff; font-size: 11px; padding: 4px 8px; font-weight: 600; border-radius: 4px;" title="${escapeHtml(api.rejectionReason || 'Rejected by Admin')}">Rejected</span>`;
+          } else {
+            approvedBadge = '<span class="badge" style="background-color: #ef4444; color: #fff; font-size: 11px; padding: 4px 8px; font-weight: 600; border-radius: 4px;">Waiting</span>';
+          }
+
+          return `
+            <tr id="api-row-${api.id}">
+              <td style="text-align: center; font-weight: 700;">${rowNum}</td>
+              <td style="text-align: center; white-space: nowrap;">
+                <button type="button" class="btn btn-xs btn-outline-primary btn-edit-row mr-1" data-id="${api.id}" title="Edit API" style="padding: 2px 7px; font-size: 11px; border-radius: 4px;">
+                  <i class="fa fa-pencil"></i>
+                </button>
+                <button type="button" class="btn btn-xs btn-outline-danger btn-delete-row mr-1" data-id="${api.id}" data-name="${escapeHtml(api.name)}" title="Delete API" style="padding: 2px 7px; font-size: 11px; border-radius: 4px;">
+                  <i class="fa fa-trash"></i>
+                </button>
+                <button type="button" class="btn btn-xs btn-outline-success btn-refresh-row" data-id="${api.id}" title="Check Balance" style="padding: 2px 7px; font-size: 11px; border-radius: 4px;">
+                  <i class="fa fa-refresh"></i>
+                </button>
+              </td>
+              <td>
+                <div class="owner-info">${escapeHtml(api.ownerName || 'User')}</div>
+              </td>
+              <td>
+                <div class="name-info">
+                  <strong>${escapeHtml(api.name)}</strong>
+                  <div class="callback-chip">
+                    CallBack: <a href="${api.callbackUrl}" target="_blank">${escapeHtml(api.callbackUrl)}</a>
+                    <i class="fa fa-copy copy-icon btn-copy-cb" data-url="${escapeHtml(api.callbackUrl)}" title="Copy CallBack URL"></i>
+                  </div>
+                  <div class="queue-chip">CurrentQueue : ${api.currentQueue || 0}</div>
+                </div>
+              </td>
+              <td>
+                <div class="api-url-text" title="${escapeHtml(displayUrl)}">${escapeHtml(displayUrl)}</div>
+              </td>
+              <td style="text-align: center;">
+                <button type="button" class="btn-tag-action btn-opcode font-weight-bold" data-id="${api.id}" title="Edit Operator Codes"><i class="fa fa-code mr-1"></i>OpCode</button>
+              </td>
+              <td style="text-align: center;">
+                <label class="switch-toggle">
+                  <input type="checkbox" class="toggle-active-switch" data-id="${api.id}" ${isChecked}>
+                  <span class="switch-slider"></span>
+                </label>
+              </td>
+              <td style="text-align: center;">
+                ${approvedBadge}
+              </td>
+              <td style="text-align: center;">
+                <button type="button" class="btn-tag-action btn-tag-callback btn-set-cbip" data-id="${api.id}" data-ip="${escapeHtml(api.callbackIp || '')}">
+                  ${api.callbackIp ? escapeHtml(api.callbackIp) : 'Set CallBack IP'}
+                </button>
+              </td>
+            </tr>
+          `;
+        }).join('');
+
+        // Attach Active Toggle Switch handler
+        tbody.querySelectorAll('.toggle-active-switch').forEach(sw => {
+          sw.onchange = async () => {
+            const id = sw.dataset.id;
+            const active = sw.checked;
+            try {
+              const r = await fetch(`/api/seller/api-settings/${id}/toggle-active`, {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ active })
+              });
+              const d = await r.json();
+              if (!r.ok) throw new Error(d.error);
+            } catch (err) {
+              alert(`Error: ${err.message}`);
+              sw.checked = !active;
+            }
+          };
+        });
+
+        // Attach Copy CallBack URL handler
+        tbody.querySelectorAll('.btn-copy-cb').forEach(btn => {
+          btn.onclick = () => {
+            navigator.clipboard.writeText(btn.dataset.url);
+            alert('✓ CallBack URL copied to clipboard!');
+          };
+        });
+
+        // Attach Set CallBack IP handler
+        tbody.querySelectorAll('.btn-set-cbip').forEach(btn => {
+          btn.onclick = () => {
+            $('modalApiId').value = btn.dataset.id;
+            $('modalIpInput').value = btn.dataset.ip || '';
+            showModal('callbackIpModal');
+          };
+        });
+
+        // Attach Edit handler
+        tbody.querySelectorAll('.btn-edit-row').forEach(btn => {
+          btn.onclick = (e) => {
+            e.preventDefault();
+            const id = btn.dataset.id;
+            const api = savedApisList.find(a => a.id === id);
+            if (!api) return;
+
+            editingApiId = id;
+            $('drawerTitleText').textContent = 'Edit API: ' + (api.name || 'API');
+            $('drawerModeBadge').style.display = 'inline-block';
+            $('btnResetToNew').style.display = 'inline-block';
+            $('btnSaveApi').innerHTML = '<i class="fa fa-save mr-1"></i> Update API Settings';
+
+            // 1. Preload Balance API
+            $('apiName').value = api.name || '';
+            if (api.templateId || api.templateName) {
+              const matchedTpl = developerTemplates.find(t => t.id === api.templateId || t.name === api.templateName);
+              if (matchedTpl) {
+                $('apiTemplateSelect').value = matchedTpl.id;
+                $('quickCredentialsContainer').style.display = 'block';
+                $('manualFieldsContainer').style.display = 'none';
+                $('tplActiveBadge').style.display = 'inline-block';
+                $('tplDescriptionText').style.display = 'block';
+                $('tplDescriptionText').textContent = matchedTpl.description || '';
+                renderQuickCredentialFields(matchedTpl, api.credentials || {});
+              }
+            } else {
+              $('apiTemplateSelect').value = 'custom';
+              $('quickCredentialsContainer').style.display = 'none';
+              $('manualFieldsContainer').style.display = 'block';
+              $('tplActiveBadge').style.display = 'none';
+              $('tplDescriptionText').style.display = 'none';
+            }
+            $('apiUrl').value = api.rawUrl || api.url || '';
+            $('apiUrlType').value = api.urlType || 'Balance URL';
+            $('requestType').value = api.requestType || 'GET';
+            $('responseType').value = api.responseType || 'JSON';
+            $('balanceKey').value = api.balanceKey || '';
+            $('balanceValue').value = api.balanceValue || '';
+            setParametersList(api.parameters || []);
+
+            // 2. Preload Recharge API
+            if (api.recharge) {
+              $('rechargeUrl').value = api.recharge.url || '';
+              $('rechargeRequestType').value = api.recharge.requestType || 'GET';
+              $('rechargeResponseType').value = api.recharge.responseType || 'JSON';
+              $('rechargeStatusKey').value = api.recharge.statusKey || '';
+              $('rechargeSuccessCodes').value = api.recharge.successCodes || '';
+              $('rechargeFailedCodes').value = api.recharge.failedCodes || '';
+              $('rechargeSupplierIdKey').value = api.recharge.supplierIdKey || '';
+              $('rechargeOperatorIdKey').value = api.recharge.operatorIdKey || '';
+              $('rechargeBalanceKey').value = api.recharge.balanceKey || '';
+              $('rechargeMarginKey').value = api.recharge.marginKey || '';
+              setRechargeParametersList(api.recharge.parameters || []);
+            } else {
+              $('rechargeUrl').value = '';
+              $('rechargeRequestType').value = 'GET';
+              $('rechargeResponseType').value = 'JSON';
+              $('rechargeStatusKey').value = '';
+              $('rechargeSuccessCodes').value = '';
+              $('rechargeFailedCodes').value = '';
+              $('rechargeSupplierIdKey').value = '';
+              $('rechargeOperatorIdKey').value = '';
+              $('rechargeBalanceKey').value = '';
+              $('rechargeMarginKey').value = '';
+              setRechargeParametersList([]);
+            }
+
+            // 3. Preload Status Check API
+            if (api.statusCheck) {
+              $('statusUrl').value = api.statusCheck.url || '';
+              $('statusRequestType').value = api.statusCheck.requestType || 'GET';
+              $('statusResponseType').value = api.statusCheck.responseType || 'JSON';
+              $('statusStatusKey').value = api.statusCheck.statusKey || '';
+              $('statusSuccessCodes').value = api.statusCheck.successCodes || '';
+              $('statusFailedCodes').value = api.statusCheck.failedCodes || '';
+              $('statusOurRechargeIdKey').value = api.statusCheck.ourRechargeIdKey || '';
+              $('statusSupplierIdKey').value = api.statusCheck.supplierIdKey || '';
+              $('statusOperatorIdKey').value = api.statusCheck.operatorIdKey || '';
+              $('statusBalanceKey').value = api.statusCheck.balanceKey || '';
+              $('statusMarginKey').value = api.statusCheck.marginKey || '';
+              setStatusParametersList(api.statusCheck.parameters || []);
+            } else {
+              $('statusUrl').value = '';
+              $('statusRequestType').value = 'GET';
+              $('statusResponseType').value = 'JSON';
+              $('statusStatusKey').value = '';
+              $('statusSuccessCodes').value = '';
+              $('statusFailedCodes').value = '';
+              $('statusOurRechargeIdKey').value = '';
+              $('statusSupplierIdKey').value = '';
+              $('statusOperatorIdKey').value = '';
+              $('statusBalanceKey').value = '';
+              $('statusMarginKey').value = '';
+              setStatusParametersList([]);
+            }
+
+            // 4. Preload Dispute API
+            if (api.dispute) {
+              $('disputeUrl').value = api.dispute.url || '';
+              $('disputeRequestType').value = api.dispute.requestType || 'GET';
+              $('disputeResponseType').value = api.dispute.responseType || 'JSON';
+              $('disputeStatusKey').value = api.dispute.statusKey || '';
+              $('disputeDisputeIdKey').value = api.dispute.disputeIdKey || '';
+              setDisputeParametersList(api.dispute.parameters || []);
+            } else {
+              $('disputeUrl').value = '';
+              $('disputeRequestType').value = 'GET';
+              $('disputeResponseType').value = 'JSON';
+              $('disputeStatusKey').value = '';
+              $('disputeDisputeIdKey').value = '';
+              setDisputeParametersList([]);
+            }
+
+            // 5. Preload Callback API
+            $('callbackSystemUrl').value = api.callbackUrl || `http://${window.location.host || '127.0.0.1:3000'}/CallBack/${api.id}`;
+            if (api.callbackConfig) {
+              $('callbackOurTxnIdKey').value = api.callbackConfig.ourTxnIdKey || '';
+              $('callbackSupplierTxnIdKey').value = api.callbackConfig.supplierTxnIdKey || '';
+              $('callbackOperatorTxnIdKey').value = api.callbackConfig.operatorTxnIdKey || '';
+              $('callbackStatusKey').value = api.callbackConfig.statusKey || '';
+              $('callbackSuccessValue').value = api.callbackConfig.successValue || '';
+              $('callbackFailureValue').value = api.callbackConfig.failureValue || '';
+              $('callbackBalanceKey').value = api.callbackConfig.balanceKey || '';
+              $('callbackMarginKey').value = api.callbackConfig.marginKey || '';
+              $('callbackSampleUrl').value = api.callbackConfig.sampleUrl || '';
+              $('callbackRequestType').value = api.callbackConfig.requestType || 'GET';
+              $('callbackResponseType').value = api.callbackConfig.responseType || 'JSON';
+            } else {
+              $('callbackOurTxnIdKey').value = '';
+              $('callbackSupplierTxnIdKey').value = '';
+              $('callbackOperatorTxnIdKey').value = '';
+              $('callbackStatusKey').value = '';
+              $('callbackSuccessValue').value = '';
+              $('callbackFailureValue').value = '';
+              $('callbackBalanceKey').value = '';
+              $('callbackMarginKey').value = '';
+              $('callbackSampleUrl').value = '';
+              $('callbackRequestType').value = 'GET';
+              $('callbackResponseType').value = 'JSON';
+            }
+
+            // Reset preview boxes
+            $('responseReceivedBox').className = 'api-json empty';
+            $('responseReceivedBox').textContent = 'Click "Fetch Response" above to make a live API call and view response here...';
+            $('detectedKeysArea').style.display = 'none';
+
+            $('rechargeResponseBox').className = 'api-json empty';
+            $('rechargeResponseBox').textContent = 'Click "Fetch Response" above to make a live test call and view response here...';
+            $('rechargeDetectedKeysArea').style.display = 'none';
+
+            $('statusResponseBox').className = 'api-json empty';
+            $('statusResponseBox').textContent = 'Click "Fetch Response" above to make a live test call and view response here...';
+            $('statusDetectedKeysArea').style.display = 'none';
+
+            $('disputeResponseBox').className = 'api-json empty';
+            $('disputeResponseBox').textContent = 'Click "Fetch Response" above to make a live test call and view response here...';
+            $('disputeDetectedKeysArea').style.display = 'none';
+
+            $('callbackResponseBox').className = 'api-json empty';
+            $('callbackResponseBox').textContent = 'Click "Parse / Test Callback" above to view parsed response keys here...';
+            $('callbackDetectedKeysArea').style.display = 'none';
+
+            // Switch to balance tab
+            switchToTab('balance-tab');
+
+            $('apiFormDrawer').classList.add('open');
+            $('apiFormDrawer').scrollIntoView({ behavior: 'smooth' });
+          };
+        });
+
+        // Attach Balance Refresh handler
+        tbody.querySelectorAll('.btn-refresh-row').forEach(btn => {
+          btn.onclick = async (e) => {
+            e.preventDefault();
+            const id = btn.dataset.id;
+            try {
+              const r = await fetch(`/api/seller/api-settings/${id}/refresh`, { method: 'POST' });
+              const d = await r.json();
+              if (!r.ok) throw new Error(d.error);
+              if (d.providerError) {
+                alert(`⚠️ API Provider Warning / Error:\n${d.providerError}\n\nNote: If this is an IP restriction, please whitelist our Server IP (${$('serverIpBanner').textContent || '49.43.112.72'}) in your API provider portal.`);
+              } else {
+                alert(`✓ Live Balance for this API: ₹ ${d.balance || '0.00'}`);
+              }
+              loadSavedApis();
+            } catch (err) {
+              alert(`Could not refresh balance: ${err.message}`);
+            }
+          };
+        });
+
+        // Attach Delete handler
+        tbody.querySelectorAll('.btn-delete-row').forEach(btn => {
+          btn.onclick = async (e) => {
+            e.preventDefault();
+            const id = btn.dataset.id;
+            const name = btn.dataset.name || 'this API';
+            if (!confirm(`Are you sure you want to delete API "${name}"?\nThis action will remove this API from your active list.`)) return;
+            try {
+              const r = await fetch(`/api/seller/api-settings/${id}/delete`, { method: 'POST' });
+              const d = await r.json();
+              if (!r.ok) throw new Error(d.error);
+              alert(`✓ API "${name}" deleted successfully.`);
+              if (editingApiId === id) {
+                resetFormToNew();
+                $('apiFormDrawer').classList.remove('open');
+              }
+              loadSavedApis();
+            } catch (err) {
+              alert(`Could not delete: ${err.message}`);
+            }
+          };
+        });
+
+        // OpCode button handler - opens editable modal for Quick Add or Manual Add APIs
+        tbody.querySelectorAll('.btn-opcode').forEach(b => {
+          b.onclick = () => {
+            const apiId = b.dataset.id;
+            const api = savedApisList.find(a => a.id === apiId);
+            if (!api) {
+              alert('API configuration not found in list.');
+              return;
+            }
+            openOpCodeModal(api);
+          };
+        });
+
+      } catch (e) {
+        tbody.innerHTML = `<tr><td colspan="9" class="text-center py-4 text-danger">Error loading API list: ${escapeHtml(e.message)}</td></tr>`;
+      }
+    }
+
+    // Modal Save Callback IP
+    $('btnSaveCallbackIp').onclick = async () => {
+      const apiId = $('modalApiId').value;
+      const callbackIp = $('modalIpInput').value.trim();
+      try {
+        const r = await fetch(`/api/seller/api-settings/${apiId}/set-callback-ip`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ callbackIp })
+        });
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.error);
+        hideModal('callbackIpModal');
+        loadSavedApis();
+      } catch (err) {
+        alert(`Error: ${err.message}`);
+      }
+    };
+
+    // --- OP CODE MAPPING MODAL LOGIC ---
+    const STANDARD_OPERATORS_LIST = [
+      { key: 'AIRTEL', defaultCode: 'AT' },
+      { key: 'AT', defaultCode: 'AT' },
+      { key: 'JIO', defaultCode: 'JO' },
+      { key: 'JO', defaultCode: 'JO' },
+      { key: 'VI', defaultCode: 'VI' },
+      { key: 'VODAFONE', defaultCode: 'VI' },
+      { key: 'IDEA', defaultCode: 'VI' },
+      { key: 'BSNL', defaultCode: 'BS' },
+      { key: 'BS', defaultCode: 'BS' },
+      { key: 'BT', defaultCode: 'BT' },
+      { key: 'AIRTEL DTH', defaultCode: 'AD' },
+      { key: 'AD', defaultCode: 'AD' },
+      { key: 'ATDTH', defaultCode: 'ATDTH' },
+      { key: 'DISH TV', defaultCode: 'DT' },
+      { key: 'DISHTV', defaultCode: 'DISHTV' },
+      { key: 'DT', defaultCode: 'DT' },
+      { key: 'TATA PLAY', defaultCode: 'TS' },
+      { key: 'TATASKY', defaultCode: 'TATASKY' },
+      { key: 'TS', defaultCode: 'TS' },
+      { key: 'VIDEOCON D2H', defaultCode: 'VD' },
+      { key: 'VDDTH', defaultCode: 'VDDTH' },
+      { key: 'D2H', defaultCode: 'VD' },
+      { key: 'SUN DIRECT', defaultCode: 'SD' },
+      { key: 'SUNDTH', defaultCode: 'SUNDTH' },
+      { key: 'SD', defaultCode: 'SD' },
+      { key: 'MYJIO', defaultCode: 'MJ' },
+      { key: 'MJ', defaultCode: 'MJ' }
+    ];
+
+    function createOpCodeRow(key = '', val = '') {
+      const tr = document.createElement('tr');
+      tr.className = 'opcode-row';
+      tr.innerHTML = `
+        <td>
+          <input type="text" class="form-control form-control-sm font-weight-bold opcode-key-input" value="${escapeHtml(key)}" placeholder="e.g. AIRTEL or JIO" style="font-size: 12.5px;">
+        </td>
+        <td>
+          <input type="text" class="form-control form-control-sm opcode-val-input" value="${escapeHtml(val)}" placeholder="Provider OpCode (e.g. AT or 1)" style="font-size: 12.5px; font-family: monospace; font-weight: 600; color: #1e5ba8;">
+        </td>
+        <td style="text-align: center;">
+          <button type="button" class="btn btn-xs btn-outline-danger btn-remove-opcode" title="Remove" style="padding: 2px 7px; font-size: 11px;">
+            <i class="fa fa-trash"></i>
+          </button>
+        </td>
+      `;
+      tr.querySelector('.btn-remove-opcode').onclick = () => tr.remove();
+      return tr;
+    }
+
+    function openOpCodeModal(api) {
+      $('opCodeModalApiId').value = api.id;
+      $('opCodeModalApiName').textContent = api.name;
+      const tbody = $('opCodeTableBody');
+      tbody.innerHTML = '';
+      $('opCodeSearchInput').value = '';
+      $('opCodeNoResults').style.display = 'none';
+
+      const currentCodes = (api.operatorCodes && typeof api.operatorCodes === 'object') ? api.operatorCodes : {};
+      const presentKeys = new Set(Object.keys(currentCodes));
+
+      // 1. Add existing mapped codes
+      for (const [k, v] of Object.entries(currentCodes)) {
+        tbody.appendChild(createOpCodeRow(k, v));
+      }
+
+      // 2. If empty (e.g. manual API or unmapped), populate standard list
+      if (presentKeys.size === 0) {
+        STANDARD_OPERATORS_LIST.forEach(op => {
+          tbody.appendChild(createOpCodeRow(op.key, op.defaultCode));
+        });
+      }
+
+      showModal('opCodeModal');
+    }
+
+    // Add Row button in OpCode modal
+    $('btnAddOpCodeRow').onclick = () => {
+      const tbody = $('opCodeTableBody');
+      const newRow = createOpCodeRow('', '');
+      tbody.appendChild(newRow);
+      const input = newRow.querySelector('.opcode-key-input');
+      if (input) input.focus();
+    };
+
+    // Add Standard Operators button
+    $('btnLoadStandardOpCodes').onclick = () => {
+      const tbody = $('opCodeTableBody');
+      const existingKeys = new Set();
+      tbody.querySelectorAll('.opcode-key-input').forEach(inp => {
+        if (inp.value.trim()) existingKeys.add(inp.value.trim().toUpperCase());
+      });
+      let added = 0;
+      STANDARD_OPERATORS_LIST.forEach(op => {
+        if (!existingKeys.has(op.key.toUpperCase())) {
+          tbody.appendChild(createOpCodeRow(op.key, op.defaultCode));
+          added++;
+        }
+      });
+      if (added > 0) {
+        alert(`✓ Added ${added} standard operator(s) to mapping table.`);
+      } else {
+        alert('All standard operators are already present in the table.');
+      }
+    };
+
+    // Search filter in OpCode modal
+    $('opCodeSearchInput').oninput = () => {
+      const q = $('opCodeSearchInput').value.trim().toLowerCase();
+      const rows = $('opCodeTableBody').querySelectorAll('.opcode-row');
+      let visible = 0;
+      rows.forEach(r => {
+        const k = (r.querySelector('.opcode-key-input')?.value || '').toLowerCase();
+        const v = (r.querySelector('.opcode-val-input')?.value || '').toLowerCase();
+        if (!q || k.includes(q) || v.includes(q)) {
+          r.style.display = '';
+          visible++;
+        } else {
+          r.style.display = 'none';
+        }
+      });
+      $('opCodeNoResults').style.display = visible === 0 ? 'block' : 'none';
+    };
+
+    // Save OpCodes button in OpCode modal
+    $('btnSaveOpCodes').onclick = async () => {
+      const apiId = $('opCodeModalApiId').value;
+      const api = savedApisList.find(a => a.id === apiId);
+      const apiName = api ? api.name : 'this API';
+
+      const mapping = {};
+      const rows = $('opCodeTableBody').querySelectorAll('.opcode-row');
+      rows.forEach(r => {
+        const key = r.querySelector('.opcode-key-input')?.value.trim();
+        const val = r.querySelector('.opcode-val-input')?.value.trim();
+        if (key && val) {
+          mapping[key] = val;
+        }
+      });
+
+      const btn = $('btnSaveOpCodes');
+      const icon = $('saveOpCodesIcon');
+      btn.disabled = true;
+      icon.className = 'fa fa-spinner fa-spin mr-1';
+
+      try {
+        const res = await fetch(`/api/seller/api-settings/${apiId}/opcode-config`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ operatorCodes: mapping })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed to save operator codes.');
+
+        // Update local object in savedApisList
+        if (api) {
+          api.operatorCodes = mapping;
+        }
+
+        alert(`✓ Operator codes mapping saved successfully for "${apiName}"! (${Object.keys(mapping).length} operators mapped)`);
+        hideModal('opCodeModal');
+      } catch (err) {
+        alert(`Error saving operator codes: ${err.message}`);
+      } finally {
+        btn.disabled = false;
+        icon.className = 'fa fa-check-circle mr-1';
+      }
+    };
+
+    // Initialize with 1 empty parameter row for each tab
+    addParamRow();
+    addRechargeParamRow();
+    addStatusParamRow();
+    addDisputeParamRow();
+    loadDeveloperTemplates();
+    loadSavedApis();
+  })();
+  </script>
+  <script src="/assets/js/jquery-3.5.1.min.js"></script>
+  <script src="/assets/plugins/bootstrap/js/bootstrap.min.js"></script>
+  <script src="/assets/plugins/horizontal-menu/horizontal.js"></script>
+  <script src="/auth-client.js"></script>
+</body>
+</html>

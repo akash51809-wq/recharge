@@ -1,0 +1,28 @@
+# Environment variables
+.env
+.env.local
+.env.production
+
+# Dependencies
+node_modules/
+.npm-cache/
+
+# Local database temp files (legacy)
+.local-postgres/
+.local-app-secret
+
+# Logs & PIDs
+*.log
+*.pid
+
+# OS generated files
+.DS_Store
+Thumbs.db
+
+
+
+
+
+# Temporary scratch and load tests
+scratch/
+baileys_auth/
