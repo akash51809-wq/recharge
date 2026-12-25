@@ -89,8 +89,6 @@ module.exports = function createAdminEarningPage({
       'Date Time (IST)',
       'Buyer Party',
       'Buyer Username',
-      'Seller Party',
-      'Seller Username',
       'Operator',
       'Circle',
       'Mobile Number',
@@ -98,7 +96,6 @@ module.exports = function createAdminEarningPage({
       'Margin Diff Percent (%)',
       'Admin Profit (INR)',
       'Buyer Margin (INR)',
-      'Seller Margin (INR)',
       'Status',
       'Operator Txn ID (Ope ID)',
       'Duration',
@@ -115,7 +112,6 @@ module.exports = function createAdminEarningPage({
       const profitRupees = isSuccess ? (amtRupees * (marginDiffPercent / 100)) : 0;
 
       const buyerMarginRupees = (Number(row.margin_minor || '0') / 100);
-      const sellerMarginRupees = (Number(row.seller_margin_minor || '0') / 100);
 
       const payload = typeof row.response_payload === 'object' && row.response_payload !== null ? row.response_payload : {};
       let durationSec = '1.0s';
@@ -134,8 +130,6 @@ module.exports = function createAdminEarningPage({
         sanitize(formatDateTime(row.created_at)),
         sanitize(row.buyer_name || row.buyer_username || 'N/A'),
         sanitize(row.buyer_username || ''),
-        sanitize(row.seller_name || row.seller_username || 'Direct'),
-        sanitize(row.seller_username || ''),
         sanitize(row.operator_name || row.operator_code || ''),
         sanitize(row.circle_name || 'All'),
         sanitize(mobile),
@@ -143,7 +137,6 @@ module.exports = function createAdminEarningPage({
         sanitize(marginDiffPercent.toFixed(2) + '%'),
         sanitize(profitRupees.toFixed(2)),
         sanitize(buyerMarginRupees.toFixed(2)),
-        sanitize(sellerMarginRupees.toFixed(2)),
         sanitize(row.status.toUpperCase()),
         sanitize(row.provider_reference || ''),
         sanitize(durationSec),
@@ -211,13 +204,7 @@ module.exports = function createAdminEarningPage({
       conditions.push(`r.created_at < (((${add(filters.toDate)}::date + 1)::timestamp) AT TIME ZONE 'Asia/Kolkata')`);
     }
     if (filters.partyId && UUID_REGEX.test(filters.partyId)) {
-      if (filters.partyRole === 'buyer') {
-        conditions.push(`r.user_id = ${add(filters.partyId)}`);
-      } else if (filters.partyRole === 'seller') {
-        conditions.push(`r.seller_user_id = ${add(filters.partyId)}`);
-      } else {
-        conditions.push(`(r.user_id = ${add(filters.partyId)} OR r.seller_user_id = ${add(filters.partyId)})`);
-      }
+      conditions.push(`r.user_id = ${add(filters.partyId)}`);
     }
     if (filters.status && ['successful', 'pending', 'failed', 'refunded'].includes(filters.status)) {
       if (filters.status === 'pending') {
@@ -240,8 +227,6 @@ module.exports = function createAdminEarningPage({
         OR r.provider_reference ILIKE ${add(`%${filters.search}%`)}
         OR u_buyer.username ILIKE ${add(`%${filters.search}%`)}
         OR u_buyer.name ILIKE ${add(`%${filters.search}%`)}
-        OR u_seller.username ILIKE ${add(`%${filters.search}%`)}
-        OR u_seller.name ILIKE ${add(`%${filters.search}%`)}
       )`);
     }
 
@@ -250,15 +235,13 @@ module.exports = function createAdminEarningPage({
     const limitClause = isCsvDownload ? 'LIMIT 5000' : `LIMIT ${filters.limit}`;
 
     const query = `
-      SELECT r.id, r.user_id, r.seller_user_id, r.mobile_number, r.mobile_ciphertext,
+      SELECT r.id, r.user_id, r.mobile_number, r.mobile_ciphertext,
              r.operator_name, r.operator_code, r.circle_name, r.amount_minor, r.margin_minor,
-             r.cost_minor, r.seller_margin_minor, r.status, r.idempotency_key, r.provider_reference,
+             r.cost_minor, r.status, r.idempotency_key, r.provider_reference,
              r.response_payload, r.with_gst, r.created_at, r.updated_at,
-             u_buyer.username AS buyer_username, u_buyer.name AS buyer_name, u_buyer.business_name AS buyer_business,
-             u_seller.username AS seller_username, u_seller.name AS seller_name, u_seller.business_name AS seller_business
+             u_buyer.username AS buyer_username, u_buyer.name AS buyer_name, u_buyer.business_name AS buyer_business
       FROM recharge_orders r
       LEFT JOIN users u_buyer ON u_buyer.id = r.user_id
-      LEFT JOIN users u_seller ON u_seller.id = r.seller_user_id
       ${whereClause}
       ORDER BY r.created_at DESC
       ${limitClause}
@@ -284,7 +267,6 @@ module.exports = function createAdminEarningPage({
     let totalAdminProfit = 0; // In INR Rupees
     let pendingPotentialProfit = 0; // In INR Rupees
     let totalBuyerMarginMinor = 0n;
-    let totalSellerMarginMinor = 0n;
 
     // Party-wise aggregation maps
     const partyStatsMap = new Map();
@@ -297,9 +279,7 @@ module.exports = function createAdminEarningPage({
       totalVolumeMinor += amtMinor;
 
       const buyerMarginMinor = BigInt(row.margin_minor || '0');
-      const sellerMarginMinor = BigInt(row.seller_margin_minor || '0');
       totalBuyerMarginMinor += buyerMarginMinor;
-      totalSellerMarginMinor += sellerMarginMinor;
 
       // Profit on this transaction according to setting margin difference
       const txnProfit = amtRupees * (effectiveMarginPercent / 100);
@@ -346,30 +326,6 @@ module.exports = function createAdminEarningPage({
           pStat.successCount++;
           pStat.volume += amtRupees;
           pStat.adminProfit += txnProfit;
-        }
-
-        // Group by Seller Party
-        const sellerId = row.seller_user_id;
-        if (sellerId) {
-          const sellerKey = `s_${sellerId}`;
-          if (!partyStatsMap.has(sellerKey)) {
-            partyStatsMap.set(sellerKey, {
-              userId: sellerId,
-              name: row.seller_name || row.seller_username || 'Seller',
-              username: row.seller_username || 'seller',
-              business: row.seller_business || '',
-              role: 'Seller',
-              txnCount: 0,
-              successCount: 0,
-              volume: 0,
-              adminProfit: 0,
-            });
-          }
-          const sStat = partyStatsMap.get(sellerKey);
-          sStat.txnCount++;
-          sStat.successCount++;
-          sStat.volume += amtRupees;
-          sStat.adminProfit += txnProfit;
         }
 
       } else if (isPending) {
@@ -498,14 +454,6 @@ module.exports = function createAdminEarningPage({
               </span>
             </td>
             <td>
-              ${row.seller_user_id ? `
-                <strong class="text-dark d-block" style="font-size:12.5px;">${escapeHtml(row.seller_name || row.seller_username || 'Seller')}</strong>
-                <span class="badge badge-pill badge-light border text-monospace text-muted" style="font-size:10.5px;">
-                  @${escapeHtml(row.seller_username || 'seller')}
-                </span>
-              ` : '<span class="badge badge-light border text-muted">Direct / Self</span>'}
-            </td>
-            <td>
               <strong class="text-dark d-block" style="font-size:12.5px;">${escapeHtml(row.operator_name || row.operator_code || '-')}</strong>
               <small class="text-muted">${escapeHtml(row.circle_name || 'All')}</small>
             </td>
@@ -557,7 +505,7 @@ module.exports = function createAdminEarningPage({
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Admin Earning &amp; Profit Report - Exchange Admin</title>
+  <title>Admin Earning &amp; Profit Report - Admin Panel</title>
   <link rel="stylesheet" href="/assets/plugins/bootstrap/css/bootstrap.css">
   <link rel="stylesheet" href="/assets/css/style.css">
   <link rel="stylesheet" href="/assets/css/dark.css">
@@ -824,16 +772,6 @@ module.exports = function createAdminEarningPage({
                     </select>
                   </div>
 
-                  <!-- Party Role -->
-                  <div class="col-12 col-sm-6 col-md-3 form-group">
-                    <label class="small font-weight-bold text-muted mb-1">Party Role</label>
-                    <select name="partyRole" class="form-control form-control-sm">
-                      <option value="all"${filters.partyRole === 'all' ? ' selected' : ''}>Any Role (Buyer or Seller)</option>
-                      <option value="buyer"${filters.partyRole === 'buyer' ? ' selected' : ''}>As Buyer Only</option>
-                      <option value="seller"${filters.partyRole === 'seller' ? ' selected' : ''}>As Seller Only</option>
-                    </select>
-                  </div>
-
                   <!-- Status Filter -->
                   <div class="col-12 col-sm-6 col-md-2 form-group">
                     <label class="small font-weight-bold text-muted mb-1">Status</label>
@@ -924,7 +862,6 @@ module.exports = function createAdminEarningPage({
                     <th>Order &amp; Ref ID</th>
                     <th>Date &amp; Time (IST)</th>
                     <th>Buyer Party</th>
-                    <th>Seller Party</th>
                     <th>Operator &amp; Circle</th>
                     <th>Mobile No</th>
                     <th>Amount (₹)</th>

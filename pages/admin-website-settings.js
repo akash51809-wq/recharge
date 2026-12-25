@@ -21,7 +21,7 @@ module.exports = function createAdminWebsiteSettingsPage({
     } catch (_) {}
     return {
       website_name: 'Easy Recharge Solution',
-      website_tagline: "India's Leading B2B Multi-Recharge & LAPU Stock Exchange Platform",
+      website_tagline: "India's Leading B2B Multi-Recharge API Platform",
       logo_data: null,
       logo_mime: null,
       logo_url: null,
@@ -35,11 +35,11 @@ module.exports = function createAdminWebsiteSettingsPage({
       support_whatsapp: '+91 98765 43210',
       support_email: 'support@easyrechargesolution.com',
       office_address: 'Cyber City, Tower B, Sector 62, Noida, Uttar Pradesh, India - 201309',
-      working_hours: '24x7 Customer & Stock Support',
-      footer_about: 'Empowering telecom retailers and master distributors across India with lightning-fast multi-recharge services, automated LAPU stock swapping, and bank-grade APIs.',
+      working_hours: '24x7 Customer & API Support',
+      footer_about: 'Empowering telecom retailers and API partners across India with lightning-fast multi-recharge services, unified prepaid wallet, and bank-grade APIs.',
       social_telegram: 'https://t.me/easyrechargesolution',
-      meta_title: 'Easy Recharge Solution | B2B Recharge & Stock Exchange',
-      meta_description: 'Instant Mobile, DTH, LAPU Stock Exchange & Utility Recharge API Platform with 99.99% uptime.',
+      meta_title: 'Easy Recharge Solution | B2B Multi-Recharge API Platform',
+      meta_description: 'Instant Mobile, DTH & Utility Recharge API Platform with 99.99% uptime.',
     };
   }
 

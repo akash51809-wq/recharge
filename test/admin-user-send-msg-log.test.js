@@ -7,21 +7,13 @@ const { ADMIN_PANEL_MENU } = require('../config/admin-panel-menu');
 const { logSentMessage, sendNotificationEvent } = require('../lib/notification-service');
 const createAdminUserSendMsgLogPage = require('../pages/admin-user-send-msg-log');
 
-test('Admin Navigation Menu - User Send Msg Log Configuration', async (t) => {
-  await t.test('reports submenu contains User Send Msg Log', () => {
-    const reportsMenu = ADMIN_PANEL_MENU.find((m) => m.label === 'Reports');
-    assert.ok(reportsMenu, 'Reports menu item must exist');
-    const msgLogItem = reportsMenu.items.find((i) => i.path === '/admin/reports/user-send-msg-log');
-    assert.ok(msgLogItem, 'User Send Msg Log item must be present in Reports');
-    assert.equal(msgLogItem.label, 'User Send Msg Log');
-  });
-
-  await t.test('user submenu also contains User Send Msg Log', () => {
-    const userMenu = ADMIN_PANEL_MENU.find((m) => m.label === 'User');
-    assert.ok(userMenu, 'User menu item must exist');
-    const msgLogItem = userMenu.items.find((i) => i.path === '/admin/reports/user-send-msg-log');
-    assert.ok(msgLogItem, 'User Send Msg Log item must be present in User menu');
-    assert.equal(msgLogItem.label, 'User Send Msg Log');
+test('Admin Navigation Menu - Message Logs under Extra', async (t) => {
+  await t.test('Extra submenu contains Message Logs', () => {
+    const extraMenu = ADMIN_PANEL_MENU.find((m) => m.label === 'Extra');
+    assert.ok(extraMenu, 'Extra menu item must exist');
+    const msgLogItem = extraMenu.items.find((i) => i.path === '/admin/extra/message-logs');
+    assert.ok(msgLogItem, 'Message Logs item must be present in Extra');
+    assert.equal(msgLogItem.label, 'Message Logs');
   });
 });
 
@@ -306,7 +298,9 @@ test('Admin User Send Msg Log Page - Structure, Filters & 25-Row Pager', async (
     await sendAdminUserSendMsgLogPage({ id: 'admin-id', role: 'admin' }, mockResponse, searchParams);
 
     assert.equal(responseHeaders['content-type'], 'text/html; charset=utf-8');
-    assert.ok(responseBody.includes('User Send Msg Log'), 'Should have page title');
+    assert.ok(responseBody.includes('Message Logs'), 'Should have page title');
+    assert.ok(!responseBody.includes('Total Dispatched'), 'KPI summary strip should be removed');
+    assert.ok(!responseBody.includes('class="stat-card"'), 'KPI stat-card elements should be removed');
     assert.ok(responseBody.includes('From Date'), 'Should have From Date filter');
     assert.ok(responseBody.includes('To Date'), 'Should have To Date filter');
     assert.ok(responseBody.includes('User'), 'Should have User filter');
@@ -337,7 +331,7 @@ test('Admin User Send Msg Log Page - Structure, Filters & 25-Row Pager', async (
     assert.ok(responseBody.includes('name="status"'), 'Should have Delivery Status filter dropdown');
 
     // Pagination verification (25 rows per page, 2 pages for 50 records)
-    assert.ok(responseBody.includes('Showing <strong>1</strong> to <strong>25</strong> of <strong>50</strong> entries (25 per page)'), 'Should show 25 entries per page text');
+    assert.ok(responseBody.includes('Showing <strong>1</strong> to <strong>25</strong> of <strong>50</strong> entries (25/page)'), 'Should show 25/page pagination text');
     assert.ok(responseBody.includes('Next'), 'Should have Next page link');
     assert.ok(responseBody.includes('page=2'), 'Should have link to page 2');
   });

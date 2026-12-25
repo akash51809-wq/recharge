@@ -534,14 +534,7 @@ module.exports = function createAdminWalletUpdatePage({
               <option value="debit">Debit (-) Deduct from Wallet</option>
             </select>
           </div>
-          <div class="form-group">
-            <label class="font-weight-bold small text-muted">Target Wallet (For Separate Wallet Mode)</label>
-            <select class="form-control" name="walletTarget">
-              <option value="buyer">Buyer Wallet - Default</option>
-              <option value="seller">Seller Wallet</option>
-            </select>
-            <small class="form-text text-muted">In Separate Dual Wallet mode, this determines which wallet balance will be updated.</small>
-          </div>
+          <input type="hidden" name="walletTarget" value="buyer">
           <div class="form-group">
             <label class="font-weight-bold small text-muted">Amount in INR (₹) *</label>
             <input type="number" step="0.01" min="1" class="form-control" name="amount" required placeholder="e.g. 500.00">

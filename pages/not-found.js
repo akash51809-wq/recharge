@@ -225,7 +225,7 @@ function renderNotFoundHtml({ requestedUrl = '', session = null } = {}) {
     </div>
 
     <div class="footer-support">
-      <span>Exchange Portal System &bull; Error Code: HTTP 404 (Not Found) &bull; Session: ${escapeHtml(roleName)}</span>
+      <span>Recharge Portal System &bull; Error Code: HTTP 404 (Not Found) &bull; Session: ${escapeHtml(roleName)}</span>
     </div>
 
   </div>

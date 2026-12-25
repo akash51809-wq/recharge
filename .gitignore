@@ -26,3 +26,6 @@ Thumbs.db
 # Temporary scratch and load tests
 scratch/
 baileys_auth/
+dashboard-check.png
+dashboard-final-check.png
+.vscode/

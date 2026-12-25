@@ -8,22 +8,22 @@ const createAdminSendBulkWhatsappPage = require('../pages/admin-send-bulk-whatsa
 const createAdminSendBulkEmailPage = require('../pages/admin-send-bulk-email');
 const { logSentMessage, formatBulkPersonalizedText } = require('../lib/notification-service');
 
-test('Admin Navigation Menu - Bulk WhatsApp & Bulk Email Menu Items in Settings', () => {
-  const settingsMenu = ADMIN_PANEL_MENU.find(m => m.label === 'Settings');
-  assert.ok(settingsMenu, 'Settings menu must exist');
+test('Admin Navigation Menu - Bulk WhatsApp & Bulk Email Menu Items in Extra', () => {
+  const extraMenu = ADMIN_PANEL_MENU.find(m => m.label === 'Extra');
+  assert.ok(extraMenu, 'Extra menu must exist');
 
-  const waItem = settingsMenu.items.find(i => i.path === '/admin/settings/send-bulk-whatsapp');
-  assert.ok(waItem, 'Send Bulk WhatsApp must be present in Settings menu');
+  const waItem = extraMenu.items.find(i => i.path === '/admin/extra/send-bulk-whatsapp');
+  assert.ok(waItem, 'Send Bulk WhatsApp must be present in Extra menu');
   assert.equal(waItem.label, 'Send Bulk WhatsApp');
 
-  const emailItem = settingsMenu.items.find(i => i.path === '/admin/settings/send-bulk-email');
-  assert.ok(emailItem, 'Send Bulk Email must be present in Settings menu');
+  const emailItem = extraMenu.items.find(i => i.path === '/admin/extra/send-bulk-email');
+  assert.ok(emailItem, 'Send Bulk Email must be present in Extra menu');
   assert.equal(emailItem.label, 'Send Bulk Email');
 
-  const navHtml = renderAdminNavigation('/admin/settings/send-bulk-whatsapp');
-  assert.ok(navHtml.includes('/admin/settings/send-bulk-whatsapp'));
+  const navHtml = renderAdminNavigation('/admin/extra/send-bulk-whatsapp');
+  assert.ok(navHtml.includes('/admin/extra/send-bulk-whatsapp'));
   assert.ok(navHtml.includes('Send Bulk WhatsApp'));
-  assert.ok(navHtml.includes('/admin/settings/send-bulk-email'));
+  assert.ok(navHtml.includes('/admin/extra/send-bulk-email'));
   assert.ok(navHtml.includes('Send Bulk Email'));
 });
 

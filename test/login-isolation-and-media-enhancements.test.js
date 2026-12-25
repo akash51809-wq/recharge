@@ -11,14 +11,14 @@ const createAdminServiceSettingsPage = require('../pages/admin-service-settings'
 const createUserDashboardPage = require('../pages/user-dashboard');
 const { addPanelChrome } = require('../lib/panel-chrome');
 
-test('Submenu alignment: 2-column and standard dropdown items are strictly left-aligned', async () => {
+test('Submenu alignment: standard and right-aligned dropdown items are strictly left-aligned', async () => {
   const adminNav = renderAdminNavigation('/admin/');
   assert.match(adminNav, /text-align:\s*left\s*!important/i);
-  assert.match(adminNav, /justify-content:\s*flex-start\s*!important/i);
+  assert.match(adminNav, /sub-menu-right/i);
 
   const chromeHtml = await addPanelChrome('<div>Test</div>', { role: 'admin', currentPath: '/admin/' });
   assert.match(chromeHtml, /text-align:\s*left\s*!important/i);
-  assert.match(chromeHtml, /justify-content:\s*flex-start\s*!important/i);
+  assert.match(chromeHtml, /Admin Panel/);
 
   const userNav = renderUserNavigation('/dashboard');
   assert.match(userNav, /text-align:\s*left\s*!important/i);

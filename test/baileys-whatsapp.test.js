@@ -157,33 +157,45 @@ test('Baileys WhatsApp Service - Session persistence to/from database store', as
     },
   };
 
-  baileysWhatsappService.setDb(mockDb);
-
-  // Clear session
-  await baileysWhatsappService.clearDbSession();
-  assert.strictEqual(store.size, 0);
-
-  // Fake creds file
+  const origAuthDir = baileysWhatsappService.authDir;
+  const origDb = baileysWhatsappService.db;
   const fs = require('fs');
+  const os = require('os');
   const path = require('path');
-  baileysWhatsappService.ensureAuthDir();
-  const testFile = path.join(baileysWhatsappService.authDir, 'test-key.json');
-  fs.writeFileSync(testFile, JSON.stringify({ test: 'auth_value' }));
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'baileys-persist-test-'));
 
-  // Sync to DB
-  await baileysWhatsappService.syncSessionToDb();
-  assert.ok(store.has('test-key.json'), 'Session file should be saved in DB store');
+  try {
+    baileysWhatsappService.authDir = tempDir;
+    baileysWhatsappService.setDb(mockDb);
 
-  // Restore from DB
-  fs.unlinkSync(testFile);
-  assert.strictEqual(fs.existsSync(testFile), false);
-  const restored = await baileysWhatsappService.restoreSessionFromDb();
-  assert.strictEqual(restored, true);
-  assert.strictEqual(fs.existsSync(testFile), true);
+    // Clear session
+    await baileysWhatsappService.clearDbSession();
+    assert.strictEqual(store.size, 0);
 
-  // Cleanup
-  fs.unlinkSync(testFile);
-  await baileysWhatsappService.clearDbSession();
+    // Fake creds file
+    baileysWhatsappService.ensureAuthDir();
+    const testFile = path.join(baileysWhatsappService.authDir, 'test-key.json');
+    fs.writeFileSync(testFile, JSON.stringify({ test: 'auth_value' }));
+
+    // Sync to DB
+    await baileysWhatsappService.syncSessionToDb();
+    assert.ok(store.has('test-key.json'), 'Session file should be saved in DB store');
+
+    // Restore from DB
+    fs.unlinkSync(testFile);
+    assert.strictEqual(fs.existsSync(testFile), false);
+    const restored = await baileysWhatsappService.restoreSessionFromDb();
+    assert.strictEqual(restored, true);
+    assert.strictEqual(fs.existsSync(testFile), true);
+
+    // Cleanup
+    fs.unlinkSync(testFile);
+    await baileysWhatsappService.clearDbSession();
+  } finally {
+    baileysWhatsappService.authDir = origAuthDir;
+    baileysWhatsappService.setDb(origDb);
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
 });
 
 test('Baileys WhatsApp Service - Robust phone normalization handles all variations', async () => {
@@ -227,4 +239,69 @@ test('Baileys WhatsApp Service - Robust phone normalization handles all variatio
     baileysWhatsappService.sock = originalSock;
     baileysWhatsappService.status = originalStatus;
   }
+});
+
+test('Baileys WhatsApp Service - Incremental diff sync skips unchanged auth files and avoids DB flood', async () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+
+  const origAuthDir = baileysWhatsappService.authDir;
+  const origDb = baileysWhatsappService.db;
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'baileys-diff-test-'));
+  let insertCount = 0;
+
+  const mockDb = {
+    query: async (sql) => {
+      if (sql.includes('INSERT INTO whatsapp_session_store')) {
+        insertCount += 1;
+      }
+      return { rowCount: 0, rows: [] };
+    },
+  };
+
+  try {
+    baileysWhatsappService.authDir = tempDir;
+    baileysWhatsappService.setDb(mockDb);
+
+    fs.writeFileSync(path.join(tempDir, 'a.json'), '{"v":1}');
+    fs.writeFileSync(path.join(tempDir, 'b.json'), '{"v":2}');
+
+    await baileysWhatsappService.syncSessionToDb();
+    assert.strictEqual(insertCount, 2, 'First sync must upsert the 2 new files');
+
+    await baileysWhatsappService.syncSessionToDb();
+    assert.strictEqual(insertCount, 2, 'Second sync with unchanged files must perform 0 DB inserts');
+
+    fs.writeFileSync(path.join(tempDir, 'b.json'), '{"v":3}');
+    await baileysWhatsappService.syncSessionToDb();
+    assert.strictEqual(insertCount, 3, 'Only the 1 modified file should be synced');
+  } finally {
+    baileysWhatsappService.authDir = origAuthDir;
+    baileysWhatsappService.setDb(origDb);
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('Website Settings Cache - WeakMap isolates DB instances and supports instant invalidation', async () => {
+  const { getCachedSetting, invalidateWebsiteSettingsCache } = require('../lib/website-settings-cache');
+  const dbA = { id: 'a' };
+  const dbB = { id: 'b' };
+  let loadA = 0;
+  let loadB = 0;
+
+  const valA1 = await getCachedSetting(dbA, 'logo', async () => { loadA += 1; return 'logo-a-' + loadA; }, 60_000);
+  const valA2 = await getCachedSetting(dbA, 'logo', async () => { loadA += 1; return 'logo-a-' + loadA; }, 60_000);
+  const valB1 = await getCachedSetting(dbB, 'logo', async () => { loadB += 1; return 'logo-b-' + loadB; }, 60_000);
+
+  assert.strictEqual(valA1, 'logo-a-1');
+  assert.strictEqual(valA2, 'logo-a-1');
+  assert.strictEqual(loadA, 1);
+  assert.strictEqual(valB1, 'logo-b-1');
+  assert.strictEqual(loadB, 1);
+
+  invalidateWebsiteSettingsCache(dbA);
+  const valA3 = await getCachedSetting(dbA, 'logo', async () => { loadA += 1; return 'logo-a-' + loadA; }, 60_000);
+  assert.strictEqual(valA3, 'logo-a-2');
+  assert.strictEqual(loadA, 2);
 });

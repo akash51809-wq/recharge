@@ -113,11 +113,9 @@ module.exports = function createAdminDailySalesReportPage({
              r.status, r.mobile_number, r.mobile_ciphertext,
              COALESCE(o.operator_name, r.operator_name, r.operator_code, 'Unknown') AS op_name,
              r.circle_name, r.idempotency_key, r.provider_reference,
-             u.name AS buyer_name, u.username AS buyer_username,
-             COALESCE(s.name, s.username, 'System') AS seller_name
+             u.name AS buyer_name, u.username AS buyer_username
       FROM recharge_orders r
       JOIN users u ON u.id = r.user_id
-      LEFT JOIN users s ON s.id = r.seller_user_id
       LEFT JOIN operator_definitions o ON o.id = r.operator_id
       ${filterInfo.whereClause}
       ORDER BY r.created_at DESC
@@ -138,7 +136,6 @@ module.exports = function createAdminDailySalesReportPage({
       'Date Time (IST)',
       'Party (Buyer)',
       'Party Username',
-      'Seller / Provider',
       'Operator',
       'Circle',
       'Mobile Number',
@@ -165,7 +162,6 @@ module.exports = function createAdminDailySalesReportPage({
         `"${formatDateTime(row.created_at)}"`,
         `"${String(row.buyer_name || '').replace(/"/g, '""')}"`,
         `"${String(row.buyer_username || '').replace(/"/g, '""')}"`,
-        `"${String(row.seller_name || '').replace(/"/g, '""')}"`,
         `"${String(row.op_name || '').replace(/"/g, '""')}"`,
         `"${String(row.circle_name || 'All').replace(/"/g, '""')}"`,
         `"${mobile}"`,
@@ -266,11 +262,9 @@ module.exports = function createAdminDailySalesReportPage({
         r.status, r.mobile_number, r.mobile_ciphertext,
         COALESCE(o.operator_name, r.operator_name, r.operator_code, 'Unknown') AS op_name,
         r.circle_name, r.idempotency_key, r.provider_reference,
-        u.name AS buyer_name, u.username AS buyer_username,
-        COALESCE(s.name, s.username, 'Direct/None') AS seller_name
+        u.name AS buyer_name, u.username AS buyer_username
       FROM recharge_orders r
       JOIN users u ON u.id = r.user_id
-      LEFT JOIN users s ON s.id = r.seller_user_id
       LEFT JOIN operator_definitions o ON o.id = r.operator_id
       ${whereClause}
       ORDER BY r.created_at DESC

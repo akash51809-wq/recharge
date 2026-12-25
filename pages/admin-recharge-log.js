@@ -1,8 +1,7 @@
 'use strict';
 
 const { escapeHtml } = require('../lib/page-utils');
-const { renderAdminNavigation } = require('../config/admin-panel-menu');
-const { addPanelChrome } = require('../lib/panel-chrome');
+const { renderAdminShellPage } = require('../lib/admin-dashboard-ui');
 
 const CIRCLES = [
   'All', 'Andhra Pradesh', 'Assam', 'Bihar & Jharkhand', 'Chennai', 'Delhi', 'Gujarat',
@@ -58,8 +57,7 @@ module.exports = function createAdminRechargeLogPage({
       'Received Date Time (IST)',
       'Buyer Username',
       'Inbound Endpoint',
-      'Seller Username',
-      'Seller API Name',
+      'Provider API Name',
       'Target Outbound URL',
       'Mobile Number',
       'Operator',
@@ -114,8 +112,7 @@ module.exports = function createAdminRechargeLogPage({
         sanitize(formatDateTime(row.created_at)),
         sanitize(row.buyer_username || 'N/A'),
         sanitize(inboundUrl),
-        sanitize(row.seller_username || 'Direct'),
-        sanitize(row.seller_api_name || 'Internal Stock'),
+        sanitize(payload.api_name || payload.provider_name || 'Admin Recharge API'),
         sanitize(targetUrl),
         sanitize(mobile),
         sanitize(row.operator_name || row.operator_code || ''),
@@ -144,11 +141,14 @@ module.exports = function createAdminRechargeLogPage({
    */
   async function sendAdminRechargeLogPage(admin, response, searchParams) {
     const directRechargeId = String(searchParams.get('rechargeId') || searchParams.get('orderId') || searchParams.get('id') || '').trim();
+    const requestTypeRaw = String(searchParams.get('requestType') || 'all').trim().toLowerCase();
+    const requestType = ['request', 'supplier', 'all'].includes(requestTypeRaw) ? requestTypeRaw : 'all';
     const filters = {
-      fromDate: String(searchParams.get('fromDate') || '').trim(),
-      toDate: String(searchParams.get('toDate') || '').trim(),
+      fromDate: directRechargeId ? '' : String(searchParams.get('fromDate') || '').trim(),
+      toDate: directRechargeId ? '' : String(searchParams.get('toDate') || '').trim(),
       status: String(searchParams.get('status') || '').trim().toLowerCase(),
       operatorId: String(searchParams.get('operatorId') || '').trim(),
+      requestType,
       rehitOnly: String(searchParams.get('rehitOnly') || 'all').trim().toLowerCase(), // all, rehit, single
       disputeOnly: String(searchParams.get('disputeOnly') || 'all').trim().toLowerCase(), // all, yes, no
       search: (directRechargeId || String(searchParams.get('search') || '')).trim().slice(0, 80),
@@ -193,14 +193,19 @@ module.exports = function createAdminRechargeLogPage({
       conditions.push(`(r.dispute_status IS NULL OR r.dispute_status = 'none')`);
     }
     if (filters.search) {
-      conditions.push(`(
-        r.mobile_number LIKE ${add(`%${filters.search}%`)}
-        OR r.idempotency_key ILIKE ${add(`%${filters.search}%`)}
-        OR r.id::text ILIKE ${add(`%${filters.search}%`)}
-        OR r.provider_reference ILIKE ${add(`%${filters.search}%`)}
-        OR u_buyer.username ILIKE ${add(`%${filters.search}%`)}
-        OR u_seller.username ILIKE ${add(`%${filters.search}%`)}
-      )`);
+      const normalizedRchHex = filters.search.replace(/^RCH-/i, '');
+      const searchConds = [
+        `r.mobile_number LIKE ${add(`%${filters.search}%`)}`,
+        `r.idempotency_key ILIKE ${add(`%${filters.search}%`)}`,
+        `r.id::text ILIKE ${add(`%${filters.search}%`)}`,
+        `r.provider_reference ILIKE ${add(`%${filters.search}%`)}`,
+        `u_buyer.username ILIKE ${add(`%${filters.search}%`)}`,
+        `COALESCE(r.response_payload::text, '') ILIKE ${add(`%${filters.search}%`)}`,
+      ];
+      if (normalizedRchHex && normalizedRchHex !== filters.search) {
+        searchConds.push(`r.id::text ILIKE ${add(`${normalizedRchHex}%`)}`);
+      }
+      conditions.push(`(${searchConds.join(' OR ')})`);
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
@@ -208,20 +213,16 @@ module.exports = function createAdminRechargeLogPage({
     const limitClause = isCsvDownload ? 'LIMIT 2000' : `LIMIT ${filters.limit}`;
 
     const query = `
-      SELECT r.id, r.user_id, r.seller_user_id, r.seller_api_id, r.mobile_number, r.mobile_ciphertext,
+      SELECT r.id, r.user_id, r.mobile_number, r.mobile_ciphertext,
              r.operator_name, r.operator_code, r.circle_name, r.amount_minor, r.margin_minor,
-             r.cost_minor, r.seller_margin_minor, r.status, r.idempotency_key, r.provider_reference,
+             r.cost_minor, r.status, r.idempotency_key, r.provider_reference,
              r.response_payload, r.with_gst, r.created_at, r.updated_at,
              r.dispute_status, r.dispute_reason, r.dispute_resolution_note,
              r.dispute_created_at, r.dispute_resolved_at,
              u_buyer.username AS buyer_username, u_buyer.name AS buyer_name,
-             u_seller.username AS seller_username, u_seller.name AS seller_name,
-             s_api.name AS seller_api_name,
              d.dispute_code
       FROM recharge_orders r
       LEFT JOIN users u_buyer ON u_buyer.id = r.user_id
-      LEFT JOIN users u_seller ON u_seller.id = r.seller_user_id
-      LEFT JOIN seller_api_settings s_api ON s_api.id = r.seller_api_id
       LEFT JOIN recharge_disputes d ON d.order_id = r.id
       ${whereClause}
       ORDER BY r.created_at DESC
@@ -347,20 +348,17 @@ module.exports = function createAdminRechargeLogPage({
             },
           },
 
-          // Stage 2 & 3: Outbound Seller API Hit & Rehit Attempts
+          // Stage 2 & 3: Outbound Provider API Hit & Rehit Attempts
           routing: {
-            winner_seller: row.seller_name || row.seller_username || 'Direct Engine',
-            winner_seller_username: row.seller_username,
-            seller_api_name: row.seller_api_name || 'Internal Route',
+            provider_api_name: payload.api_name || payload.provider_name || 'Admin Recharge API',
             opt_id: opeId,
             supplier_txn_id: payload.supplierTxnId || payload.txnid || opeId,
             total_attempts: routingAttempts.length > 0 ? routingAttempts.length : 1,
             attempts: routingAttempts.length > 0 ? routingAttempts : [
               {
                 attempt: 1,
-                seller_name: row.seller_name || row.seller_username || 'Direct Engine',
-                seller_api: row.seller_api_name || 'Default Stock Gateway',
-                target_url: payload.targetUrl || 'Internal Stock Router',
+                provider_name: payload.api_name || payload.provider_name || 'Admin Recharge API',
+                target_url: payload.targetUrl || 'Admin Recharge Gateway',
                 status: row.status.toUpperCase(),
                 latency_ms: payload.duration_ms || 1000,
                 supplier_txnid: payload.supplierTxnId || opeId,
@@ -400,57 +398,133 @@ module.exports = function createAdminRechargeLogPage({
         };
 
         const traceJson = JSON.stringify(traceObject);
+        const expandByDefault = Boolean(directRechargeId) || items.length === 1;
+
+        const inboundReqData = JSON.stringify(traceObject.inbound.params || {});
+        const inboundRespData = JSON.stringify(traceObject.outgoing.payload || {});
+        const reqTimeStr = formatDateTime(inboundReq.received_at || row.created_at);
+        const respTimeStr = formatDateTime(row.updated_at || row.created_at);
+
+        const stepBlocks = [];
+        if (filters.requestType === 'all' || filters.requestType === 'request') {
+          stepBlocks.push(`
+            <div class="wf-step-card wf-step-inbound">
+              <div class="wf-step-head">
+                <div>
+                  <span class="wf-type-badge wf-type-req">Request</span>
+                  <span class="wf-step-meta ml-2">Client ID: <code>${escapeHtml(row.idempotency_key || '-')}</code> · Buyer: <strong>${escapeHtml(row.buyer_username || row.buyer_name || 'N/A')}</strong></span>
+                </div>
+                <div class="wf-step-times font-monospace">
+                  <span>Req: ${escapeHtml(reqTimeStr)}</span>
+                  <span class="mx-1">→</span>
+                  <span>Resp: ${escapeHtml(respTimeStr)}</span>
+                  <span class="wf-gap-pill ml-2">${escapeHtml(durationSec)}</span>
+                </div>
+              </div>
+              <div class="wf-step-body font-monospace">
+                <div><strong>URL:</strong> <span>${escapeHtml(inboundMethod)} ${escapeHtml(inboundUrl)}</span></div>
+                <div><strong>RequestData:</strong> <span>${escapeHtml(inboundReqData)}</span></div>
+                <div><strong>Response:</strong> <span>${escapeHtml(inboundRespData)}</span></div>
+              </div>
+            </div>
+          `);
+        }
+
+        if (filters.requestType === 'all' || filters.requestType === 'supplier') {
+          traceObject.routing.attempts.forEach((att, attIdx) => {
+            const attName = att.provider_name || traceObject.routing.provider_api_name || 'Admin Recharge API';
+            const attUrl = att.target_url || payload.targetUrl || 'Admin Recharge Gateway';
+            const attReqPayload = att.request_payload || att.requestData || {
+              number: mobile,
+              amount: amtFormatted,
+              operator: row.operator_code,
+              order_id: systemRechargeId,
+              provider: attName,
+            };
+            const attRespPayload = att.raw_response || att.response || {
+              status: att.status || row.status.toUpperCase(),
+              opt_id: att.operator_txnid || opeId,
+              supplier_txnid: att.supplier_txnid || '-',
+              message: att.message || '-',
+            };
+            const attTimeStr = att.timestamp ? formatDateTime(att.timestamp) : reqTimeStr;
+            const attLatency = att.latency_ms ? `${(Number(att.latency_ms) / 1000).toFixed(2)}s` : durationSec;
+            const attStatusCls = String(att.status || '').toUpperCase() === 'SUCCESS' || String(att.status || '').toUpperCase() === 'SUCCESSFUL'
+              ? 'text-success'
+              : (String(att.status || '').toUpperCase() === 'PENDING' ? 'text-warning' : 'text-danger');
+
+            stepBlocks.push(`
+              <div class="wf-step-card wf-step-supplier">
+                <div class="wf-step-head">
+                  <div>
+                    <span class="wf-type-badge wf-type-sup">SupplierRequest #${att.attempt || (attIdx + 1)}</span>
+                    <span class="wf-step-meta ml-2"><strong>${escapeHtml(attName)}</strong> · Status: <strong class="${attStatusCls}">${escapeHtml(String(att.status || row.status || '').toUpperCase())}</strong></span>
+                  </div>
+                  <div class="wf-step-times font-monospace">
+                    <span>Hit: ${escapeHtml(attTimeStr)}</span>
+                    <span class="wf-gap-pill ml-2">${escapeHtml(attLatency)}</span>
+                  </div>
+                </div>
+                <div class="wf-step-body font-monospace">
+                  <div><strong>URL:</strong> <span>${escapeHtml(attUrl)}</span></div>
+                  <div><strong>RequestData:</strong> <span>${escapeHtml(typeof attReqPayload === 'string' ? attReqPayload : JSON.stringify(attReqPayload))}</span></div>
+                  <div><strong>Response:</strong> <span>${escapeHtml(typeof attRespPayload === 'string' ? attRespPayload : JSON.stringify(attRespPayload))}</span></div>
+                </div>
+              </div>
+            `);
+          });
+        }
 
         return `
-          <tr data-order-id="${row.id}">
-            <td class="text-center font-weight-bold text-muted">${idx + 1}</td>
+          <tr class="wf-master-row" data-order-id="${row.id}" data-row-idx="${idx}">
+            <td class="text-center">
+              <button type="button" class="btn-wf-toggle${expandByDefault ? ' expanded' : ''}" data-target-idx="${idx}" title="Toggle Request/Response Waterfall">
+                ${expandByDefault ? '−' : '+'}
+              </button>
+            </td>
             <td>
               <div class="d-flex align-items-center">
-                <span class="badge badge-light border text-monospace font-weight-bold py-1 px-2" style="font-size:11.5px;">
+                <span class="badge badge-light border text-monospace font-weight-bold py-0 px-1" style="font-size:11px;">
                   ${systemRechargeId}
                 </span>
-                <button class="btn btn-xs btn-outline-secondary ml-1 py-0 px-1 border-0" onclick="navigator.clipboard.writeText('${row.id}')" title="Copy UUID">
+                <button type="button" class="btn btn-xs btn-link ml-1 p-0 text-muted" onclick="navigator.clipboard.writeText('${row.id}')" title="Copy UUID">
                   <i class="fa fa-copy"></i>
                 </button>
               </div>
-              <small class="text-muted font-monospace d-block" style="font-size:10.5px;">Ref: ${escapeHtml(row.idempotency_key || '-')}</small>
+              <small class="text-muted font-monospace d-block" style="font-size:10px;">Ref: ${escapeHtml(row.idempotency_key || '-')}</small>
             </td>
             <td>
-              <span class="font-weight-bold text-dark d-block" style="font-size:12px;">${formatDateTime(row.created_at)}</span>
-              <span class="badge badge-pill badge-primary-light text-primary border" style="font-size:10px;background:#eef2ff;">
-                ⏱️ ${durationSec}
-              </span>
+              <span class="font-weight-bold text-dark d-block" style="font-size:11.5px;">${formatDateTime(row.created_at)}</span>
+              <span class="wf-gap-pill">⏱ ${durationSec}</span>
             </td>
             <td>
-              <strong class="text-dark d-block" style="font-size:12.5px;">${escapeHtml(row.buyer_name || row.buyer_username || 'N/A')}</strong>
-              <small class="text-muted font-monospace d-block"><code>${escapeHtml(inboundMethod)}</code> ${escapeHtml(inboundUrl)}</small>
+              <strong class="text-dark d-block" style="font-size:12px;">${escapeHtml(row.buyer_name || row.buyer_username || 'N/A')}</strong>
+              <small class="text-muted font-monospace d-block" style="font-size:10.5px;"><code>${escapeHtml(inboundMethod)}</code> ${escapeHtml(inboundUrl)}</small>
             </td>
             <td>
-              <strong class="text-dark d-block" style="font-size:12.5px;">${escapeHtml(row.seller_name || row.seller_username || 'Direct Engine')}</strong>
-              <span class="badge badge-light border text-monospace text-muted" style="font-size:10px;">
-                ${escapeHtml(row.seller_api_name || 'Stock Route')}
-              </span>
+              <strong class="text-dark d-block" style="font-size:11.5px;">${escapeHtml(payload.api_name || payload.provider_name || 'Admin API Route')}</strong>
+              <small class="text-muted" style="font-size:10px;">Admin API Engine</small>
             </td>
             <td>
-              <strong class="text-dark font-monospace">${escapeHtml(mobile)}</strong>
-              <small class="text-muted d-block">${escapeHtml(row.operator_name || '-')} (${escapeHtml(row.circle_name || 'All')})</small>
+              <strong class="text-dark font-monospace" style="font-size:12px;">${escapeHtml(mobile)}</strong>
+              <small class="text-muted d-block" style="font-size:10.5px;">${escapeHtml(row.operator_name || '-')} (${escapeHtml(row.circle_name || 'All')})</small>
             </td>
             <td class="text-right">
-              <strong class="text-dark font-monospace" style="font-size:13px;">₹${amtFormatted}</strong>
+              <strong class="text-dark font-monospace" style="font-size:12.5px;">₹${amtFormatted}</strong>
             </td>
             <td class="text-center">
               ${isRehit ? `
                 <span class="badge badge-warning text-dark px-2 py-1 font-weight-bold" style="background:#fef3c7;border:1px solid #fde68a;">
-                  <i class="fa fa-refresh mr-1"></i> Rehit (${routingAttempts.length} Hits)
+                  <i class="fa fa-refresh mr-1"></i> Rehit (${routingAttempts.length})
                 </span>
               ` : `
                 <span class="badge badge-light border text-muted px-2 py-1">
-                  <i class="fa fa-bolt text-success mr-1"></i> Single Hit
+                  <i class="fa fa-bolt text-success mr-1"></i> Single
                 </span>
               `}
             </td>
             <td>
-              <span class="text-monospace font-weight-bold text-primary d-block" style="font-size:11.5px;">${escapeHtml(opeId)}</span>
+              <span class="text-monospace font-weight-bold text-primary d-block" style="font-size:11px;">${escapeHtml(opeId)}</span>
             </td>
             <td class="text-center">${statusBadge}</td>
             <td class="text-center">${disputeBadge}</td>
@@ -460,6 +534,11 @@ module.exports = function createAdminRechargeLogPage({
                       title="Inspect Complete Lifecycle Audit Trail">
                 <i class="fa fa-history mr-1"></i> Full Log
               </button>
+            </td>
+          </tr>
+          <tr class="wf-detail-row" id="wfDetailRow_${idx}" style="display:${expandByDefault ? 'table-row' : 'none'};">
+            <td colspan="12" class="wf-detail-cell">
+              <div class="wf-steps-stack">${stepBlocks.join('')}</div>
             </td>
           </tr>
         `;
@@ -477,532 +556,541 @@ module.exports = function createAdminRechargeLogPage({
       return `<option value="${op.id}"${isSel}>${escapeHtml(op.operator_name)} · ${escapeHtml(op.service_type)}</option>`;
     }).join('');
 
-    const navigation = renderAdminNavigation('/admin/reports/recharge-log');
+    const extraCss = `
+      .rlog-header-bar {
+        display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+        gap: 8px; margin-bottom: 8px;
+      }
+      .rlog-title-wrap { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+      .rlog-title-wrap h1 { font-size: 16px; font-weight: 800; color: #0f2942; margin: 0; letter-spacing: -0.2px; }
+      .rlog-stat-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+      .rlog-chip {
+        display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px;
+        font-size: 11px; font-weight: 700; border: 1px solid rgba(255,255,255,0.9);
+        background: linear-gradient(135deg, #ffffff 0%, #f1f7fd 100%);
+        box-shadow: 0 2px 6px rgba(15,41,66,0.06); color: #334155;
+      }
+      .rlog-chip b { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+      .rlog-chip-blue b { color: #2563eb; }
+      .rlog-chip-green b { color: #059669; }
+      .rlog-chip-amber b { color: #d97706; }
+      .rlog-chip-purple b { color: #7c3aed; }
 
-    const html = `<!DOCTYPE html>
-<html lang="en" dir="ltr">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Recharge Lifecycle &amp; Routing Log - Exchange Admin</title>
-  <link rel="stylesheet" href="/assets/plugins/bootstrap/css/bootstrap.css">
-  <link rel="stylesheet" href="/assets/css/style.css">
-  <link rel="stylesheet" href="/assets/css/dark.css">
-  <link rel="stylesheet" href="/assets/css/skins.css">
-  <link rel="stylesheet" href="/assets/css/icons.css">
-  <style>
-    body { background-color: #f1f5f9; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
-    .page-title-box { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
-    
-    .kpi-card {
-      background: #ffffff;
-      border: 1px solid #e2e8f0;
-      border-radius: 10px;
-      padding: 16px 18px;
-      margin-bottom: 16px;
-      box-shadow: 0 1px 4px rgba(0,0,0,0.04);
-      position: relative;
-      overflow: hidden;
-      transition: transform 0.15s ease;
-    }
-    .kpi-card:hover { transform: translateY(-2px); box-shadow: 0 4px 12px rgba(0,0,0,0.08); }
-    .kpi-card .kpi-label { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: #64748b; margin-bottom: 6px; display: flex; justify-content: space-between; }
-    .kpi-card .kpi-value { font-size: 22px; font-weight: 800; line-height: 1.2; margin-bottom: 4px; }
-    .kpi-card .kpi-subtext { font-size: 11.5px; color: #94a3b8; }
-    
-    .border-accent-blue { border-left: 5px solid #2563eb; }
-    .border-accent-green { border-left: 5px solid #10b981; }
-    .border-accent-amber { border-left: 5px solid #f59e0b; }
-    .border-accent-purple { border-left: 5px solid #8b5cf6; }
+      .rlog-filter-card {
+        background: linear-gradient(145deg, rgba(255,255,255,0.96), rgba(244,249,255,0.92));
+        border: 1px solid rgba(203, 219, 238, 0.9);
+        border-radius: 12px;
+        padding: 9px 12px;
+        margin-bottom: 8px;
+        box-shadow: 0 6px 18px rgba(15, 41, 66, 0.06), inset 0 1px 0 rgba(255,255,255,0.9);
+      }
+      .rlog-filter-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+        gap: 7px;
+        align-items: end;
+      }
+      .rlog-filter-grid .fg-wide { grid-column: span 2; }
+      @media (max-width: 768px) { .rlog-filter-grid .fg-wide { grid-column: span 1; } }
+      .rlog-filter-grid label {
+        display: block; font-size: 10.5px; font-weight: 700; color: #475569;
+        margin-bottom: 2px; text-transform: uppercase; letter-spacing: 0.25px;
+      }
+      .rlog-filter-grid .form-control-sm {
+        height: 30px; font-size: 12px; border-radius: 7px; border-color: #cbd5e1; background: #fff;
+      }
+      .rlog-filter-toolbar {
+        display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+        gap: 8px; margin-top: 7px; padding-top: 7px; border-top: 1px dashed #dbe7f4;
+      }
+      .quick-date-btn {
+        padding: 2px 8px; font-size: 10.5px; font-weight: 700; border-radius: 5px;
+        border: 1px solid #cbd5e1; background: #f8fafc; color: #475569; cursor: pointer;
+      }
+      .quick-date-btn:hover { background: #e0f2fe; border-color: #7dd3fc; color: #0369a1; }
 
-    .card-filter { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; margin-bottom: 20px; box-shadow: 0 1px 4px rgba(0,0,0,0.04); }
-    .card-filter .card-header { background: #f8fafc; border-bottom: 1px solid #e2e8f0; padding: 12px 18px; display: flex; align-items: center; justify-content: space-between; }
-    .card-filter .card-body { padding: 18px 20px; }
-    
-    .quick-date-btn { padding: 3px 8px; font-size: 11px; font-weight: 600; border-radius: 4px; border: 1px solid #cbd5e1; background: #f8fafc; color: #475569; cursor: pointer; }
-    .quick-date-btn:hover { background: #e2e8f0; color: #1e293b; }
+      .rlog-direct-banner {
+        display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+        padding: 6px 12px; margin-bottom: 8px; border-radius: 9px;
+        background: linear-gradient(90deg, #eff6ff 0%, #e0f2fe 100%);
+        border: 1px solid #bfdbfe; color: #1e3a8a; font-size: 12px;
+      }
 
-    .table th { background-color: #f8fafc; color: #334155; font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.3px; border-top: none; vertical-align: middle; padding: 10px 12px; }
-    .table td { vertical-align: middle; padding: 10px 12px; font-size: 12.5px; border-color: #f1f5f9; }
-    .table tbody tr:hover { background-color: #f8fafc; }
+      .rlog-table-card {
+        background: rgba(255,255,255,0.97);
+        border: 1px solid rgba(203, 219, 238, 0.95);
+        border-radius: 12px;
+        box-shadow: 0 8px 22px rgba(15, 41, 66, 0.06);
+        overflow: hidden;
+      }
+      .rlog-table-head {
+        display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+        padding: 8px 12px; background: linear-gradient(180deg, #f8fbff 0%, #eef5fc 100%);
+        border-bottom: 1px solid #dce8f5;
+      }
+      .rlog-table-head h2 { font-size: 13px; font-weight: 800; color: #0f2942; margin: 0; }
+      .rlog-table th {
+        background: #f1f6fc; color: #334155; font-size: 10.5px; font-weight: 800;
+        text-transform: uppercase; letter-spacing: 0.25px; padding: 6px 8px; border-top: none; white-space: nowrap;
+      }
+      .rlog-table td { padding: 6px 8px; font-size: 11.5px; vertical-align: middle; border-color: #edf2f7; }
+      .rlog-table tbody tr.wf-master-row:hover { background-color: #f8fbff; }
 
-    /* Timeline Stepper for Modal */
-    .timeline-stepper { position: relative; padding-left: 30px; margin-top: 15px; }
-    .timeline-stepper::before {
-      content: ''; position: absolute; left: 11px; top: 12px; bottom: 12px; width: 3px; background: #e2e8f0;
-    }
-    .timeline-step { position: relative; margin-bottom: 24px; }
-    .timeline-step-icon {
-      position: absolute; left: -30px; top: 0; width: 25px; height: 25px; border-radius: 50%;
-      display: flex; align-items: center; justify-content: center; font-size: 12px; color: #fff; z-index: 2;
-    }
-    .timeline-step-content {
-      background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px 16px;
-    }
-    .timeline-step-content h6 { margin: 0 0 6px; font-weight: 700; font-size: 13.5px; color: #1e293b; }
-    .json-code-box { background: #0f172a; color: #f8fafc; padding: 10px 12px; border-radius: 6px; font-family: monospace; font-size: 11.5px; max-height: 180px; overflow-y: auto; margin-top: 8px; }
-  </style>
-</head>
-<body>
-  <div class="page">
-    <div class="page-main">
-      ${navigation}
-      
-      <main class="main-content">
-        <div class="container-fluid px-3 py-3">
+      .btn-wf-toggle {
+        width: 22px; height: 22px; border-radius: 50%; border: 1px solid #93c5fd;
+        background: linear-gradient(135deg, #eff6ff, #dbeafe); color: #1d4ed8;
+        font-weight: 900; font-size: 13px; line-height: 1; display: inline-flex;
+        align-items: center; justify-content: center; cursor: pointer; transition: all 0.15s;
+      }
+      .btn-wf-toggle.expanded {
+        background: linear-gradient(135deg, #fee2e2, #fecaca); border-color: #fca5a5; color: #b91c1c;
+      }
+      .wf-detail-cell { background: #f8fafc !important; padding: 6px 10px 8px 34px !important; }
+      .wf-steps-stack { display: flex; flex-direction: column; gap: 6px; }
+      .wf-step-card {
+        background: #ffffff; border: 1px solid #dbe4f0; border-left: 4px solid #3b82f6;
+        border-radius: 7px; padding: 6px 10px; box-shadow: 0 1px 3px rgba(15,41,66,0.04);
+      }
+      .wf-step-card.wf-step-supplier { border-left-color: #0ea5e9; }
+      .wf-step-head {
+        display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+        gap: 6px; margin-bottom: 4px; padding-bottom: 3px; border-bottom: 1px dashed #e2e8f0;
+      }
+      .wf-type-badge {
+        display: inline-block; padding: 1px 7px; border-radius: 4px; font-size: 10px; font-weight: 800;
+      }
+      .wf-type-req { background: #dbeafe; color: #1e40af; }
+      .wf-type-sup { background: #e0f2fe; color: #0369a1; }
+      .wf-step-meta { font-size: 11px; color: #475569; }
+      .wf-step-times { font-size: 10.5px; color: #475569; }
+      .wf-gap-pill {
+        display: inline-block; padding: 1px 6px; border-radius: 999px; font-size: 10px; font-weight: 700;
+        background: #eef2ff; color: #3730a3; border: 1px solid #c7d2fe;
+      }
+      .wf-step-body {
+        font-size: 11px; line-height: 1.45; color: #1e293b; word-break: break-all;
+      }
+      .wf-step-body div { margin-bottom: 2px; }
+      .wf-step-body strong { color: #0f2942; }
 
-          <!-- Page Header -->
-          <div class="page-title-box">
-            <div>
-              <h4 class="font-weight-bold text-dark mb-1">
-                <i class="fa fa-terminal text-primary mr-2"></i> Recharge Lifecycle &amp; Routing Log
-              </h4>
-              <p class="text-muted small mb-0">
-                End-to-end audit trail: Inbound incoming URL, exact timestamps, waterfall stock API hits, gateway responses, rehits, generated client responses, and dispute records.
-              </p>
-            </div>
-            <div class="d-flex" style="gap: 8px;">
-              <a href="${downloadUrl}" class="btn btn-sm btn-success font-weight-bold shadow-sm" id="btnDownloadCsv">
-                <i class="fa fa-download mr-1"></i> Download CSV
-              </a>
-              <button class="btn btn-sm btn-outline-primary" onclick="window.print()">
-                <i class="fa fa-print mr-1"></i> Print
-              </button>
-              <button class="btn btn-sm btn-outline-dark" onclick="location.reload()">
-                <i class="fa fa-refresh mr-1"></i> Refresh
-              </button>
-            </div>
+      .timeline-stepper { position: relative; padding-left: 30px; margin-top: 10px; }
+      .timeline-stepper::before { content: ''; position: absolute; left: 11px; top: 12px; bottom: 12px; width: 3px; background: #e2e8f0; }
+      .timeline-step { position: relative; margin-bottom: 18px; }
+      .timeline-step-icon {
+        position: absolute; left: -30px; top: 0; width: 25px; height: 25px; border-radius: 50%;
+        display: flex; align-items: center; justify-content: center; font-size: 12px; color: #fff; z-index: 2;
+      }
+      .timeline-step-content { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 14px; }
+      .timeline-step-content h6 { margin: 0 0 6px; font-weight: 700; font-size: 13px; color: #1e293b; }
+      .json-code-box { background: #0f172a; color: #f8fafc; padding: 8px 10px; border-radius: 6px; font-family: monospace; font-size: 11px; max-height: 165px; overflow-y: auto; margin-top: 6px; }
+    `;
+
+    const bodyHtml = `
+      <div class="rlog-header-bar">
+        <div class="rlog-title-wrap">
+          <h1><i class="fa fa-terminal text-primary mr-1"></i> Recharge Lifecycle &amp; Waterfall Log</h1>
+          <div class="rlog-stat-chips">
+            <span class="rlog-chip rlog-chip-blue">Logs: <b>${totalLogsCount}</b></span>
+            <span class="rlog-chip rlog-chip-green">Success: <b>${totalSuccessHits}</b></span>
+            <span class="rlog-chip rlog-chip-amber">Rehit: <b>${totalRehitOrders}</b></span>
+            <span class="rlog-chip rlog-chip-purple">Disputed: <b>${totalDisputed}</b></span>
+            <span class="rlog-chip">Avg Gap: <b>${escapeHtml(avgLatencySec)}</b></span>
           </div>
-
-          <!-- KPI Summary Cards -->
-          <div class="row">
-            <div class="col-12 col-sm-6 col-lg-3">
-              <div class="kpi-card border-accent-blue">
-                <div class="kpi-label">
-                  <span>Total Logged Requests</span>
-                  <i class="fa fa-list text-primary" style="font-size:16px;"></i>
-                </div>
-                <div class="kpi-value text-primary font-monospace">${totalLogsCount}</div>
-                <div class="kpi-subtext">Requests processed in scope</div>
-              </div>
-            </div>
-
-            <div class="col-12 col-sm-6 col-lg-3">
-              <div class="kpi-card border-accent-green">
-                <div class="kpi-label">
-                  <span>Successful Deliveries</span>
-                  <i class="fa fa-check-circle text-success" style="font-size:16px;"></i>
-                </div>
-                <div class="kpi-value text-success font-monospace">${totalSuccessHits}</div>
-                <div class="kpi-subtext">Successfully fulfilled orders</div>
-              </div>
-            </div>
-
-            <div class="col-12 col-sm-6 col-lg-3">
-              <div class="kpi-card border-accent-amber">
-                <div class="kpi-label">
-                  <span>Rehit / Cascade Orders</span>
-                  <i class="fa fa-refresh text-warning" style="font-size:16px;"></i>
-                </div>
-                <div class="kpi-value text-warning font-monospace">${totalRehitOrders}</div>
-                <div class="kpi-subtext">Multiple sellers tried in waterfall</div>
-              </div>
-            </div>
-
-            <div class="col-12 col-sm-6 col-lg-3">
-              <div class="kpi-card border-accent-purple">
-                <div class="kpi-label">
-                  <span>Disputed Transactions</span>
-                  <i class="fa fa-gavel text-purple" style="font-size:16px;color:#8b5cf6;"></i>
-                </div>
-                <div class="kpi-value font-monospace" style="color:#8b5cf6;">${totalDisputed}</div>
-                <div class="kpi-subtext">Raised dispute tickets</div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Filter Form Card -->
-          <div class="card card-filter">
-            <div class="card-header">
-              <span class="font-weight-bold text-dark">
-                <i class="fa fa-filter text-primary mr-1"></i> Filter Recharge Logs &amp; Audit Scope
-              </span>
-              <div class="d-flex" style="gap: 5px;">
-                <span class="small text-muted align-self-center mr-1">Quick Dates:</span>
-                <button type="button" class="quick-date-btn" onclick="setQuickDate('today')">Today</button>
-                <button type="button" class="quick-date-btn" onclick="setQuickDate('yesterday')">Yesterday</button>
-                <button type="button" class="quick-date-btn" onclick="setQuickDate('last7')">Last 7 Days</button>
-                <button type="button" class="quick-date-btn" onclick="setQuickDate('thismonth')">This Month</button>
-                <button type="button" class="quick-date-btn" onclick="setQuickDate('all')">All Time</button>
-              </div>
-            </div>
-            <div class="card-body">
-              <form method="GET" action="/admin/reports/recharge-log" id="logFilterForm">
-                <div class="row">
-                  <!-- From Date -->
-                  <div class="col-12 col-sm-6 col-md-3 form-group">
-                    <label class="small font-weight-bold text-muted mb-1">From Date (IST)</label>
-                    <input type="date" name="fromDate" id="filterFromDate" class="form-control form-control-sm" value="${escapeHtml(filters.fromDate)}">
-                  </div>
-
-                  <!-- To Date -->
-                  <div class="col-12 col-sm-6 col-md-3 form-group">
-                    <label class="small font-weight-bold text-muted mb-1">To Date (IST)</label>
-                    <input type="date" name="toDate" id="filterToDate" class="form-control form-control-sm" value="${escapeHtml(filters.toDate)}">
-                  </div>
-
-                  <!-- Status -->
-                  <div class="col-12 col-sm-6 col-md-2 form-group">
-                    <label class="small font-weight-bold text-muted mb-1">Status</label>
-                    <select name="status" class="form-control form-control-sm">
-                      <option value="">All Statuses</option>
-                      <option value="successful"${filters.status === 'successful' ? ' selected' : ''}>SUCCESSFUL</option>
-                      <option value="pending"${filters.status === 'pending' ? ' selected' : ''}>PENDING</option>
-                      <option value="failed"${filters.status === 'failed' ? ' selected' : ''}>FAILED</option>
-                      <option value="refunded"${filters.status === 'refunded' ? ' selected' : ''}>REFUNDED</option>
-                    </select>
-                  </div>
-
-                  <!-- Rehit Waterfall Filter -->
-                  <div class="col-12 col-sm-6 col-md-2 form-group">
-                    <label class="small font-weight-bold text-muted mb-1">Rehit / Cascade</label>
-                    <select name="rehitOnly" class="form-control form-control-sm">
-                      <option value="all"${filters.rehitOnly === 'all' ? ' selected' : ''}>All Hits</option>
-                      <option value="rehit"${filters.rehitOnly === 'rehit' ? ' selected' : ''}>Only Rehit (>1 Hits)</option>
-                      <option value="single"${filters.rehitOnly === 'single' ? ' selected' : ''}>Single Hit Only</option>
-                    </select>
-                  </div>
-
-                  <!-- Dispute Filter -->
-                  <div class="col-12 col-sm-6 col-md-2 form-group">
-                    <label class="small font-weight-bold text-muted mb-1">Dispute</label>
-                    <select name="disputeOnly" class="form-control form-control-sm">
-                      <option value="all"${filters.disputeOnly === 'all' ? ' selected' : ''}>All</option>
-                      <option value="yes"${filters.disputeOnly === 'yes' ? ' selected' : ''}>Only Disputed</option>
-                      <option value="no"${filters.disputeOnly === 'no' ? ' selected' : ''}>No Dispute</option>
-                    </select>
-                  </div>
-
-                  <!-- Operator Filter -->
-                  <div class="col-12 col-sm-6 col-md-3 form-group">
-                    <label class="small font-weight-bold text-muted mb-1">Operator</label>
-                    <select name="operatorId" class="form-control form-control-sm">
-                      <option value="">All Operators</option>
-                      ${operatorOptions}
-                    </select>
-                  </div>
-
-                  <!-- Search text -->
-                  <div class="col-12 col-sm-12 col-md-5 form-group">
-                    <label class="small font-weight-bold text-muted mb-1">Search (Mobile / Order ID / Ref / Ope ID)</label>
-                    <input type="text" name="search" class="form-control form-control-sm" placeholder="e.g. 9876543210 or RCH-... or Ref" value="${escapeHtml(filters.search)}">
-                  </div>
-                </div>
-
-                <div class="d-flex justify-content-between align-items-center mt-1">
-                  <div class="small text-muted">
-                    Showing <strong>${rows.length}</strong> recharge lifecycle record(s) · Avg Latency: <strong>${avgLatencySec}</strong>
-                  </div>
-                  <div class="d-flex" style="gap: 8px;">
-                    <a href="/admin/reports/recharge-log" class="btn btn-sm btn-light border">
-                      <i class="fa fa-undo mr-1"></i> Reset Filters
-                    </a>
-                    <button type="submit" class="btn btn-sm btn-primary px-3 font-weight-bold shadow-sm">
-                      <i class="fa fa-filter mr-1"></i> Apply Filters
-                    </button>
-                  </div>
-                </div>
-              </form>
-            </div>
-          </div>
-
-          <!-- Main Table Card -->
-          <div class="card data-table-card border rounded bg-white shadow-sm">
-            <div class="card-header bg-white py-3 px-3 d-flex justify-content-between align-items-center">
-              <div>
-                <h5 class="font-weight-bold text-dark mb-0">
-                  <i class="fa fa-code-fork text-primary mr-1"></i> Recharge Routing &amp; Lifecycle Audit Table
-                </h5>
-                <small class="text-muted">Inspect each transaction's ingress endpoint, outbound provider hit, latency, rehit cascades, and post-order dispute.</small>
-              </div>
-              <span class="badge badge-light border text-muted px-2 py-1">
-                Records: <strong>${rows.length}</strong>
-              </span>
-            </div>
-            
-            <div class="table-responsive">
-              <table class="table table-hover table-bordered mb-0">
-                <thead>
-                  <tr>
-                    <th style="width:40px;" class="text-center">#</th>
-                    <th>Order &amp; Ref ID</th>
-                    <th>Received At (IST)</th>
-                    <th>Buyer &amp; Ingress URL</th>
-                    <th>Seller &amp; Stock Route</th>
-                    <th>Mobile &amp; Operator</th>
-                    <th class="text-right">Amount (₹)</th>
-                    <th class="text-center">Rehit Status</th>
-                    <th>Operator Ref (Ope ID)</th>
-                    <th class="text-center">Status</th>
-                    <th class="text-center">Dispute</th>
-                    <th class="text-center">Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${tableRowsHtml}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
         </div>
-      </main>
-    </div>
-  </div>
-
-  <!-- Modal: Complete Lifecycle Timeline & Payload Trace -->
-  <div class="modal fade" id="modalTraceDetail" tabindex="-1" role="dialog" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered modal-xl" role="document">
-      <div class="modal-content">
-        <div class="modal-header bg-dark text-white">
-          <h5 class="modal-title font-weight-bold">
-            <i class="fa fa-code-fork text-primary mr-2"></i> Complete Recharge Lifecycle Trace
-            <span class="badge badge-light text-monospace ml-2" id="traceHeaderOrderId">-</span>
-          </h5>
-          <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">&times;</button>
-        </div>
-        <div class="modal-body p-4">
-
-          <!-- Stepper Timeline -->
-          <div class="timeline-stepper">
-
-            <!-- Step 1: Inbound Request -->
-            <div class="timeline-step">
-              <div class="timeline-step-icon bg-primary"><i class="fa fa-arrow-down"></i></div>
-              <div class="timeline-step-content">
-                <div class="d-flex justify-content-between align-items-center mb-1">
-                  <h6>1. Inbound Request from Buyer</h6>
-                  <span class="badge badge-primary font-monospace" id="traceInboundTime">-</span>
-                </div>
-                <div class="row small mb-2">
-                  <div class="col-md-4"><strong>Ingress URL:</strong> <code id="traceInboundUrl">-</code></div>
-                  <div class="col-md-4"><strong>HTTP Method:</strong> <span class="badge badge-light border" id="traceInboundMethod">POST</span></div>
-                  <div class="col-md-4"><strong>Client IP:</strong> <code id="traceInboundIp">127.0.0.1</code></div>
-                  <div class="col-md-6 mt-1"><strong>Buyer Party:</strong> <span id="traceBuyerName">-</span></div>
-                  <div class="col-md-6 mt-1"><strong>Client Ref ID:</strong> <code id="traceClientRefId">-</code></div>
-                </div>
-                <span class="small font-weight-bold text-muted">Incoming Request Parameters / Payload:</span>
-                <pre class="json-code-box" id="traceInboundParams"></pre>
-              </div>
-            </div>
-
-            <!-- Step 2 & 3: Outbound Seller API Hit & Rehit Attempts -->
-            <div class="timeline-step">
-              <div class="timeline-step-icon bg-info"><i class="fa fa-external-link"></i></div>
-              <div class="timeline-step-content">
-                <div class="d-flex justify-content-between align-items-center mb-1">
-                  <h6>2. Waterfall Seller API Forwarding &amp; Rehit Cascades</h6>
-                  <span class="badge badge-info" id="traceRoutingAttemptsBadge">1 Attempt</span>
-                </div>
-                <p class="small text-muted mb-2">
-                  Highest-margin matching seller candidate routing. If a seller rejects or times out, the engine cascades to the next candidate (rehit).
-                </p>
-                <div id="traceAttemptsContainer"></div>
-              </div>
-            </div>
-
-            <!-- Step 4: Outgoing Response -->
-            <div class="timeline-step">
-              <div class="timeline-step-icon bg-success"><i class="fa fa-arrow-up"></i></div>
-              <div class="timeline-step-content">
-                <div class="d-flex justify-content-between align-items-center mb-1">
-                  <h6>3. Outgoing Response Generated to Buyer</h6>
-                  <span class="badge badge-success font-monospace" id="traceOutgoingTime">-</span>
-                </div>
-                <div class="small mb-2">
-                  <strong>HTTP Response Code:</strong> <span class="badge badge-dark" id="traceOutgoingHttpCode">200 OK</span>
-                  <span class="ml-3"><strong>Total Elapsed Latency:</strong> <span class="badge badge-pill badge-primary-light text-primary border" id="traceDurationSec">1.0s</span></span>
-                </div>
-                <span class="small font-weight-bold text-muted">Final Response Body Generated:</span>
-                <pre class="json-code-box" id="traceOutgoingPayload"></pre>
-              </div>
-            </div>
-
-            <!-- Step 5: Dispute & Refund (If Any) -->
-            <div class="timeline-step" id="traceDisputeStep">
-              <div class="timeline-step-icon bg-warning text-dark"><i class="fa fa-gavel"></i></div>
-              <div class="timeline-step-content" id="traceDisputeContent">
-                <div class="d-flex justify-content-between align-items-center mb-1">
-                  <h6>4. Post-Recharge Dispute &amp; Settlement</h6>
-                  <span class="badge badge-secondary" id="traceDisputeStatusBadge">None</span>
-                </div>
-                <div id="traceDisputeDetails"></div>
-              </div>
-            </div>
-
-          </div>
-
-          <!-- Raw Payload Inspection Collapsible -->
-          <div class="card bg-light border mt-3">
-            <div class="card-header py-2 px-3 d-flex justify-content-between align-items-center bg-white" data-toggle="collapse" data-target="#traceRawCollapse" style="cursor:pointer;">
-              <strong class="small text-dark"><i class="fa fa-code mr-1"></i> Full Raw JSON Object Inspection</strong>
-              <button class="btn btn-xs btn-outline-secondary" type="button"><i class="fa fa-chevron-down"></i></button>
-            </div>
-            <div class="collapse" id="traceRawCollapse">
-              <div class="card-body p-3">
-                <div class="d-flex justify-content-end mb-2">
-                  <button type="button" class="btn btn-xs btn-outline-secondary" id="btnCopyTraceJson"><i class="fa fa-copy mr-1"></i> Copy Full JSON</button>
-                </div>
-                <pre class="json-code-box" style="max-height:220px;" id="traceRawJsonBox"></pre>
-              </div>
-            </div>
-          </div>
-
-        </div>
-        <div class="modal-footer">
-          <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
+        <div class="d-flex align-items-center" style="gap:6px;">
+          <button type="button" class="btn btn-xs btn-outline-primary font-weight-bold" id="btnExpandAllWf">
+            <i class="fa fa-plus-square-o mr-1"></i> Expand All
+          </button>
+          <a href="${escapeHtml(downloadUrl)}" class="btn btn-xs btn-success font-weight-bold" id="btnDownloadCsv">
+            <i class="fa fa-download mr-1"></i> CSV
+          </a>
+          <button type="button" class="btn btn-xs btn-outline-secondary font-weight-bold" onclick="location.reload()">
+            <i class="fa fa-refresh"></i>
+          </button>
         </div>
       </div>
-    </div>
-  </div>
 
-  <script src="/assets/js/jquery-3.5.1.min.js"></script>
-  <script src="/assets/plugins/bootstrap/js/bootstrap.min.js"></script>
-  <script src="/auth-client.js"></script>
+      ${directRechargeId ? `
+        <div class="rlog-direct-banner">
+          <div>
+            <i class="fa fa-crosshairs mr-1"></i>
+            Filtered directly to Recharge Trace: <code>${escapeHtml(directRechargeId)}</code> (waterfall auto-expanded below).
+          </div>
+          <a href="/admin/reports/recharge-log" class="btn btn-xs btn-primary font-weight-bold">Show All Logs</a>
+        </div>
+      ` : ''}
 
-  <script>
-    function setQuickDate(preset) {
-      const today = new Date();
-      const formatDate = (d) => {
-        const y = d.getFullYear();
-        const m = String(d.getMonth() + 1).padStart(2, '0');
-        const day = String(d.getDate()).padStart(2, '0');
-        return y + '-' + m + '-' + day;
-      };
+      <div class="rlog-filter-card">
+        <form method="GET" action="/admin/reports/recharge-log" id="logFilterForm">
+          <div class="rlog-filter-grid">
+            <div>
+              <label>From Date (IST)</label>
+              <input type="date" name="fromDate" id="filterFromDate" class="form-control form-control-sm" value="${escapeHtml(filters.fromDate)}">
+            </div>
+            <div>
+              <label>To Date (IST)</label>
+              <input type="date" name="toDate" id="filterToDate" class="form-control form-control-sm" value="${escapeHtml(filters.toDate)}">
+            </div>
+            <div>
+              <label>Request Type</label>
+              <select name="requestType" class="form-control form-control-sm">
+                <option value="all"${filters.requestType === 'all' ? ' selected' : ''}>All (Request + Supplier)</option>
+                <option value="request"${filters.requestType === 'request' ? ' selected' : ''}>Request Only</option>
+                <option value="supplier"${filters.requestType === 'supplier' ? ' selected' : ''}>SupplierRequest Only</option>
+              </select>
+            </div>
+            <div>
+              <label>Status</label>
+              <select name="status" class="form-control form-control-sm">
+                <option value="">All Statuses</option>
+                <option value="successful"${filters.status === 'successful' ? ' selected' : ''}>SUCCESSFUL</option>
+                <option value="pending"${filters.status === 'pending' ? ' selected' : ''}>PENDING</option>
+                <option value="failed"${filters.status === 'failed' ? ' selected' : ''}>FAILED</option>
+                <option value="refunded"${filters.status === 'refunded' ? ' selected' : ''}>REFUNDED</option>
+              </select>
+            </div>
+            <div>
+              <label>Rehit / Cascade</label>
+              <select name="rehitOnly" class="form-control form-control-sm">
+                <option value="all"${filters.rehitOnly === 'all' ? ' selected' : ''}>All Hits</option>
+                <option value="rehit"${filters.rehitOnly === 'rehit' ? ' selected' : ''}>Only Rehit (&gt;1)</option>
+                <option value="single"${filters.rehitOnly === 'single' ? ' selected' : ''}>Single Hit Only</option>
+              </select>
+            </div>
+            <div>
+              <label>Dispute</label>
+              <select name="disputeOnly" class="form-control form-control-sm">
+                <option value="all"${filters.disputeOnly === 'all' ? ' selected' : ''}>All</option>
+                <option value="yes"${filters.disputeOnly === 'yes' ? ' selected' : ''}>Only Disputed</option>
+                <option value="no"${filters.disputeOnly === 'no' ? ' selected' : ''}>No Dispute</option>
+              </select>
+            </div>
+            <div>
+              <label>Operator</label>
+              <select name="operatorId" class="form-control form-control-sm">
+                <option value="">All Operators</option>
+                ${operatorOptions}
+              </select>
+            </div>
+            <div class="fg-wide">
+              <label>Search (Mobile / Recharge ID / Client Ref / Ope ID)</label>
+              <input type="text" name="search" class="form-control form-control-sm" placeholder="Mobile, RCH-..., UUID, Client Ref or Ope ID" value="${escapeHtml(filters.search)}">
+            </div>
+          </div>
 
-      const fromInput = document.getElementById('filterFromDate');
-      const toInput = document.getElementById('filterToDate');
+          <div class="rlog-filter-toolbar">
+            <div class="d-flex flex-wrap align-items-center" style="gap:5px;">
+              <span class="small text-muted font-weight-bold mr-1">Quick Dates:</span>
+              <button type="button" class="quick-date-btn" onclick="setQuickDate('today')">Today</button>
+              <button type="button" class="quick-date-btn" onclick="setQuickDate('yesterday')">Yesterday</button>
+              <button type="button" class="quick-date-btn" onclick="setQuickDate('last7')">Last 7 Days</button>
+              <button type="button" class="quick-date-btn" onclick="setQuickDate('thismonth')">This Month</button>
+              <button type="button" class="quick-date-btn" onclick="setQuickDate('all')">All Time</button>
+            </div>
+            <div class="d-flex align-items-center" style="gap:6px;">
+              <a href="/admin/reports/recharge-log" class="btn btn-xs btn-light border font-weight-bold">
+                <i class="fa fa-undo mr-1"></i> Reset
+              </a>
+              <button type="submit" class="btn btn-xs btn-primary font-weight-bold px-3">
+                <i class="fa fa-search mr-1"></i> Search Logs
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
 
-      if (preset === 'today') {
-        fromInput.value = formatDate(today);
-        toInput.value = formatDate(today);
-      } else if (preset === 'yesterday') {
-        const yest = new Date(today);
-        yest.setDate(yest.getDate() - 1);
-        fromInput.value = formatDate(yest);
-        toInput.value = formatDate(yest);
-      } else if (preset === 'last7') {
-        const last7 = new Date(today);
-        last7.setDate(last7.getDate() - 6);
-        fromInput.value = formatDate(last7);
-        toInput.value = formatDate(today);
-      } else if (preset === 'thismonth') {
-        const startOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
-        fromInput.value = formatDate(startOfMonth);
-        toInput.value = formatDate(today);
-      } else if (preset === 'all') {
-        fromInput.value = '';
-        toInput.value = '';
-      }
-      document.getElementById('logFilterForm').submit();
-    }
+      <div class="rlog-table-card">
+        <div class="rlog-table-head">
+          <h2><i class="fa fa-code-fork text-primary mr-1"></i> List of Requests &amp; Supplier Waterfall Trace</h2>
+          <span class="badge badge-light border text-muted px-2 py-1">Records: <strong>${rows.length}</strong></span>
+        </div>
+        <div class="table-responsive">
+          <table class="table table-hover table-bordered mb-0 rlog-table">
+            <thead>
+              <tr>
+                <th style="width:34px;" class="text-center">+/-</th>
+                <th>Recharge &amp; Ref ID</th>
+                <th>Req / Time Gap</th>
+                <th>Buyer &amp; Ingress URL</th>
+                <th>Provider API Route</th>
+                <th>Mobile &amp; Operator</th>
+                <th class="text-right">Amount</th>
+                <th class="text-center">Rehit</th>
+                <th>Ope ID</th>
+                <th class="text-center">Status</th>
+                <th class="text-center">Dispute</th>
+                <th class="text-center">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${tableRowsHtml}
+            </tbody>
+          </table>
+        </div>
+      </div>
 
-    $(document).on('click', '.btn-view-trace', function() {
-      const traceStr = $(this).attr('data-trace');
-      let t = {};
-      try { t = JSON.parse(traceStr); } catch (_) { return; }
+      <div class="modal fade" id="modalTraceDetail" tabindex="-1" role="dialog" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-xl" role="document">
+          <div class="modal-content">
+            <div class="modal-header bg-dark text-white py-2 px-3">
+              <h5 class="modal-title font-weight-bold" style="font-size:15px;">
+                <i class="fa fa-code-fork text-primary mr-2"></i> Complete Recharge Lifecycle Trace
+                <span class="badge badge-light text-monospace ml-2" id="traceHeaderOrderId">-</span>
+              </h5>
+              <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body p-3">
+              <div class="timeline-stepper">
+                <div class="timeline-step">
+                  <div class="timeline-step-icon bg-primary"><i class="fa fa-arrow-down"></i></div>
+                  <div class="timeline-step-content">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                      <h6>1. Inbound Request from Buyer</h6>
+                      <span class="badge badge-primary font-monospace" id="traceInboundTime">-</span>
+                    </div>
+                    <div class="row small mb-2">
+                      <div class="col-md-4"><strong>Ingress URL:</strong> <code id="traceInboundUrl">-</code></div>
+                      <div class="col-md-4"><strong>HTTP Method:</strong> <span class="badge badge-light border" id="traceInboundMethod">POST</span></div>
+                      <div class="col-md-4"><strong>Client IP:</strong> <code id="traceInboundIp">127.0.0.1</code></div>
+                      <div class="col-md-6 mt-1"><strong>Buyer Party:</strong> <span id="traceBuyerName">-</span></div>
+                      <div class="col-md-6 mt-1"><strong>Client Ref ID:</strong> <code id="traceClientRefId">-</code></div>
+                    </div>
+                    <span class="small font-weight-bold text-muted">Incoming Request Parameters / Payload:</span>
+                    <pre class="json-code-box" id="traceInboundParams"></pre>
+                  </div>
+                </div>
 
-      $('#traceHeaderOrderId').text(t.system_id || t.order_id);
+                <div class="timeline-step">
+                  <div class="timeline-step-icon bg-info"><i class="fa fa-external-link"></i></div>
+                  <div class="timeline-step-content">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                      <h6>2. Provider API Forwarding &amp; Fallback Cascades</h6>
+                      <span class="badge badge-info" id="traceRoutingAttemptsBadge">1 Attempt</span>
+                    </div>
+                    <div id="traceAttemptsContainer"></div>
+                  </div>
+                </div>
 
-      // Step 1: Inbound
-      const inb = t.inbound || {};
-      $('#traceInboundTime').text(inb.received_at || t.created_at_ist);
-      $('#traceInboundUrl').text(inb.endpoint || '/api/recharge');
-      $('#traceInboundMethod').text(inb.method || 'POST');
-      $('#traceInboundIp').text(inb.client_ip || '127.0.0.1');
-      $('#traceBuyerName').text((inb.buyer_name || '') + ' (@' + (inb.buyer_username || 'n/a') + ')');
-      $('#traceClientRefId').text(t.client_ref_id || '-');
-      $('#traceInboundParams').text(JSON.stringify(inb.params || {}, null, 2));
+                <div class="timeline-step">
+                  <div class="timeline-step-icon bg-success"><i class="fa fa-arrow-up"></i></div>
+                  <div class="timeline-step-content">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                      <h6>3. Outgoing Response Generated to Buyer</h6>
+                      <span class="badge badge-success font-monospace" id="traceOutgoingTime">-</span>
+                    </div>
+                    <div class="small mb-2">
+                      <strong>HTTP Response Code:</strong> <span class="badge badge-dark" id="traceOutgoingHttpCode">200 OK</span>
+                      <span class="ml-3"><strong>Total Elapsed Latency:</strong> <span class="badge badge-pill badge-light text-primary border" id="traceDurationSec">1.0s</span></span>
+                    </div>
+                    <span class="small font-weight-bold text-muted">Final Response Body Generated:</span>
+                    <pre class="json-code-box" id="traceOutgoingPayload"></pre>
+                  </div>
+                </div>
 
-      // Step 2 & 3: Routing & Rehits
-      const rout = t.routing || {};
-      const attempts = rout.attempts || [];
-      $('#traceRoutingAttemptsBadge').text(attempts.length + (attempts.length > 1 ? ' Attempts (Rehit Triggered)' : ' Single Hit'));
+                <div class="timeline-step" id="traceDisputeStep">
+                  <div class="timeline-step-icon bg-warning text-dark"><i class="fa fa-gavel"></i></div>
+                  <div class="timeline-step-content" id="traceDisputeContent">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                      <h6>4. Post-Recharge Dispute &amp; Settlement</h6>
+                      <span class="badge badge-secondary" id="traceDisputeStatusBadge">None</span>
+                    </div>
+                    <div id="traceDisputeDetails"></div>
+                  </div>
+                </div>
+              </div>
 
-      let attHtml = '';
-      attempts.forEach((att, i) => {
-        const isWinner = (i === attempts.length - 1) && (t.status === 'SUCCESSFUL' || t.status === 'PENDING');
-        attHtml += '<div class="border rounded p-3 mb-2 ' + (isWinner ? 'bg-white border-success' : 'bg-light') + '">';
-        attHtml += '<div class="d-flex justify-content-between align-items-center mb-1">';
-        attHtml += '<div><span class="badge ' + (isWinner ? 'badge-success' : 'badge-secondary') + ' mr-2">Attempt #' + (att.attempt || (i + 1)) + '</span>';
-        attHtml += '<strong class="text-dark">' + (att.seller_name || rout.winner_seller || 'Seller API') + '</strong></div>';
-        attHtml += '<span class="badge badge-light border">' + (att.latency_ms ? (att.latency_ms + 'ms') : '-') + '</span>';
-        attHtml += '</div>';
+              <div class="card bg-light border mt-2">
+                <div class="card-header py-2 px-3 d-flex justify-content-between align-items-center bg-white" data-toggle="collapse" data-target="#traceRawCollapse" style="cursor:pointer;">
+                  <strong class="small text-dark"><i class="fa fa-code mr-1"></i> Full Raw JSON Object Inspection</strong>
+                  <button class="btn btn-xs btn-outline-secondary" type="button"><i class="fa fa-chevron-down"></i></button>
+                </div>
+                <div class="collapse" id="traceRawCollapse">
+                  <div class="card-body p-2">
+                    <div class="d-flex justify-content-end mb-2">
+                      <button type="button" class="btn btn-xs btn-outline-secondary" id="btnCopyTraceJson"><i class="fa fa-copy mr-1"></i> Copy Full JSON</button>
+                    </div>
+                    <pre class="json-code-box" style="max-height:200px;" id="traceRawJsonBox"></pre>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="modal-footer py-2">
+              <button type="button" class="btn btn-sm btn-secondary" data-dismiss="modal">Close</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
 
-        attHtml += '<div class="row small mt-2">';
-        attHtml += '<div class="col-md-6"><strong>Target Outbound URL:</strong> <code style="word-break:break-all;">' + (att.target_url || '-') + '</code></div>';
-        attHtml += '<div class="col-md-3"><strong>Status:</strong> <span class="badge ' + (att.status === 'SUCCESS' ? 'badge-success' : (att.status === 'PENDING' ? 'badge-warning' : 'badge-danger')) + '">' + (att.status || '-') + '</span></div>';
-        attHtml += '<div class="col-md-3"><strong>Operator Txn (Ope ID):</strong> <code class="text-primary">' + (att.operator_txnid || rout.opt_id || '-') + '</code></div>';
-        attHtml += '</div>';
-
-        if (att.raw_response) {
-          attHtml += '<div class="mt-2"><span class="small font-weight-bold text-muted">Supplier Raw Response Payload:</span>';
-          attHtml += '<pre class="json-code-box" style="max-height:120px;">' + (typeof att.raw_response === 'object' ? JSON.stringify(att.raw_response, null, 2) : att.raw_response) + '</pre></div>';
+    const extraScripts = `
+      <script>
+        function escHtmlJs(val) {
+          return String(val == null ? '' : val)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
         }
-        attHtml += '</div>';
-      });
-      $('#traceAttemptsContainer').html(attHtml);
 
-      // Step 4: Outgoing
-      const outg = t.outgoing || {};
-      $('#traceOutgoingTime').text(outg.generated_at || t.updated_at_ist);
-      $('#traceOutgoingHttpCode').text(outg.http_status + ' OK');
-      $('#traceDurationSec').text(t.duration_sec || '1.0s');
-      $('#traceOutgoingPayload').text(JSON.stringify(outg.payload || {}, null, 2));
-
-      // Step 5: Dispute
-      const disp = t.dispute || {};
-      if (disp.has_dispute) {
-        $('#traceDisputeStep').show();
-        $('#traceDisputeStatusBadge').text(disp.status.toUpperCase()).removeClass().addClass('badge ' + (disp.status === 'accepted' ? 'badge-success' : 'badge-warning'));
-        let dHtml = '<div class="row small">';
-        dHtml += '<div class="col-md-4"><strong>Dispute Ticket:</strong> <code class="text-danger">' + disp.code + '</code></div>';
-        dHtml += '<div class="col-md-8"><strong>Reason:</strong> ' + (disp.reason || '-') + '</div>';
-        if (disp.resolution_note) {
-          dHtml += '<div class="col-12 mt-1"><strong>Resolution Note:</strong> ' + disp.resolution_note + '</div>';
+        function setQuickDate(preset) {
+          var today = new Date();
+          var formatDate = function(d) {
+            var y = d.getFullYear();
+            var m = String(d.getMonth() + 1).padStart(2, '0');
+            var day = String(d.getDate()).padStart(2, '0');
+            return y + '-' + m + '-' + day;
+          };
+          var fromInput = document.getElementById('filterFromDate');
+          var toInput = document.getElementById('filterToDate');
+          if (preset === 'today') {
+            fromInput.value = formatDate(today);
+            toInput.value = formatDate(today);
+          } else if (preset === 'yesterday') {
+            var yest = new Date(today);
+            yest.setDate(yest.getDate() - 1);
+            fromInput.value = formatDate(yest);
+            toInput.value = formatDate(yest);
+          } else if (preset === 'last7') {
+            var last7 = new Date(today);
+            last7.setDate(last7.getDate() - 6);
+            fromInput.value = formatDate(last7);
+            toInput.value = formatDate(today);
+          } else if (preset === 'thismonth') {
+            var startOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+            fromInput.value = formatDate(startOfMonth);
+            toInput.value = formatDate(today);
+          } else if (preset === 'all') {
+            fromInput.value = '';
+            toInput.value = '';
+          }
+          document.getElementById('logFilterForm').submit();
         }
-        dHtml += '</div>';
-        $('#traceDisputeDetails').html(dHtml);
-      } else {
-        $('#traceDisputeStatusBadge').text('No Dispute').removeClass().addClass('badge badge-light border text-muted');
-        $('#traceDisputeDetails').html('<span class="small text-muted font-italic">No customer dispute or refund claim lodged on this transaction.</span>');
-      }
 
-      // Raw JSON box
-      $('#traceRawJsonBox').text(JSON.stringify(t, null, 2));
+        $(document).on('click', '.btn-wf-toggle', function() {
+          var idx = $(this).attr('data-target-idx');
+          var detailRow = $('#wfDetailRow_' + idx);
+          if (!detailRow.length) return;
+          var isVisible = detailRow.is(':visible');
+          if (isVisible) {
+            detailRow.hide();
+            $(this).removeClass('expanded').text('+');
+          } else {
+            detailRow.show();
+            $(this).addClass('expanded').text('−');
+          }
+        });
 
-      $('#modalTraceDetail').modal('show');
-    });
+        var allWfExpanded = false;
+        $('#btnExpandAllWf').on('click', function() {
+          allWfExpanded = !allWfExpanded;
+          if (allWfExpanded) {
+            $('.wf-detail-row').show();
+            $('.btn-wf-toggle').addClass('expanded').text('−');
+            $(this).html('<i class="fa fa-minus-square-o mr-1"></i> Collapse All');
+          } else {
+            $('.wf-detail-row').hide();
+            $('.btn-wf-toggle').removeClass('expanded').text('+');
+            $(this).html('<i class="fa fa-plus-square-o mr-1"></i> Expand All');
+          }
+        });
 
-    $('#btnCopyTraceJson').on('click', function() {
-      navigator.clipboard.writeText($('#traceRawJsonBox').text()).then(() => alert('✓ Full Trace JSON Copied!'));
-    });
-  </script>
-</body>
-</html>`;
+        $(document).on('click', '.btn-view-trace', function() {
+          var traceStr = $(this).attr('data-trace');
+          var t = {};
+          try { t = JSON.parse(traceStr); } catch (_) { return; }
 
-    const finalHtml = await addPanelChrome(html, {
-      role: 'admin',
-      userId: admin.id,
-      db,
-      currentPath: '/admin/reports/recharge-log',
+          $('#traceHeaderOrderId').text(t.system_id || t.order_id);
+
+          var inb = t.inbound || {};
+          $('#traceInboundTime').text(inb.received_at || t.created_at_ist);
+          $('#traceInboundUrl').text(inb.endpoint || '/api/recharge');
+          $('#traceInboundMethod').text(inb.method || 'POST');
+          $('#traceInboundIp').text(inb.client_ip || '127.0.0.1');
+          $('#traceBuyerName').text((inb.buyer_name || '') + ' (@' + (inb.buyer_username || 'n/a') + ')');
+          $('#traceClientRefId').text(t.client_ref_id || '-');
+          $('#traceInboundParams').text(JSON.stringify(inb.params || {}, null, 2));
+
+          var rout = t.routing || {};
+          var attempts = rout.attempts || [];
+          $('#traceRoutingAttemptsBadge').text(attempts.length + (attempts.length > 1 ? ' Attempts (Rehit Triggered)' : ' Single Hit'));
+
+          var attHtml = '';
+          attempts.forEach(function(att, i) {
+            var isWinner = (i === attempts.length - 1) && (t.status === 'SUCCESSFUL' || t.status === 'PENDING');
+            var statusUpper = String(att.status || '-').toUpperCase();
+            var statusBadgeCls = statusUpper === 'SUCCESS' || statusUpper === 'SUCCESSFUL'
+              ? 'badge-success'
+              : (statusUpper === 'PENDING' ? 'badge-warning' : 'badge-danger');
+            attHtml += '<div class="border rounded p-2 mb-2 ' + (isWinner ? 'bg-white border-success' : 'bg-light') + '">';
+            attHtml += '<div class="d-flex justify-content-between align-items-center mb-1">';
+            attHtml += '<div><span class="badge ' + (isWinner ? 'badge-success' : 'badge-secondary') + ' mr-2">Attempt #' + escHtmlJs(att.attempt || (i + 1)) + '</span>';
+            attHtml += '<strong class="text-dark">' + escHtmlJs(att.provider_name || rout.provider_api_name || 'Admin Recharge API') + '</strong></div>';
+            attHtml += '<span class="badge badge-light border">' + escHtmlJs(att.latency_ms ? (att.latency_ms + 'ms') : '-') + '</span>';
+            attHtml += '</div>';
+            attHtml += '<div class="row small mt-1">';
+            attHtml += '<div class="col-md-6"><strong>Target Outbound URL:</strong> <code style="word-break:break-all;">' + escHtmlJs(att.target_url || '-') + '</code></div>';
+            attHtml += '<div class="col-md-3"><strong>Status:</strong> <span class="badge ' + statusBadgeCls + '">' + escHtmlJs(statusUpper) + '</span></div>';
+            attHtml += '<div class="col-md-3"><strong>Operator Txn (Ope ID):</strong> <code class="text-primary">' + escHtmlJs(att.operator_txnid || rout.opt_id || '-') + '</code></div>';
+            attHtml += '</div>';
+            if (att.raw_response) {
+              var rawStr = typeof att.raw_response === 'object' ? JSON.stringify(att.raw_response, null, 2) : String(att.raw_response);
+              attHtml += '<div class="mt-2"><span class="small font-weight-bold text-muted">Supplier Raw Response Payload:</span>';
+              attHtml += '<pre class="json-code-box" style="max-height:110px;">' + escHtmlJs(rawStr) + '</pre></div>';
+            }
+            attHtml += '</div>';
+          });
+          $('#traceAttemptsContainer').html(attHtml);
+
+          var outg = t.outgoing || {};
+          $('#traceOutgoingTime').text(outg.generated_at || t.updated_at_ist);
+          $('#traceOutgoingHttpCode').text((outg.http_status || 200) + ' OK');
+          $('#traceDurationSec').text(t.duration_sec || '1.0s');
+          $('#traceOutgoingPayload').text(JSON.stringify(outg.payload || {}, null, 2));
+
+          var disp = t.dispute || {};
+          if (disp.has_dispute) {
+            $('#traceDisputeStep').show();
+            $('#traceDisputeStatusBadge').text(String(disp.status || '').toUpperCase()).removeClass().addClass('badge ' + (disp.status === 'accepted' ? 'badge-success' : 'badge-warning'));
+            var dHtml = '<div class="row small">';
+            dHtml += '<div class="col-md-4"><strong>Dispute Ticket:</strong> <code class="text-danger">' + escHtmlJs(disp.code || '-') + '</code></div>';
+            dHtml += '<div class="col-md-8"><strong>Reason:</strong> ' + escHtmlJs(disp.reason || '-') + '</div>';
+            if (disp.resolution_note) {
+              dHtml += '<div class="col-12 mt-1"><strong>Resolution Note:</strong> ' + escHtmlJs(disp.resolution_note) + '</div>';
+            }
+            dHtml += '</div>';
+            $('#traceDisputeDetails').html(dHtml);
+          } else {
+            $('#traceDisputeStatusBadge').text('No Dispute').removeClass().addClass('badge badge-light border text-muted');
+            $('#traceDisputeDetails').html('<span class="small text-muted font-italic">No customer dispute or refund claim lodged on this transaction.</span>');
+          }
+
+          $('#traceRawJsonBox').text(JSON.stringify(t, null, 2));
+          $('#modalTraceDetail').modal('show');
+        });
+
+        $('#btnCopyTraceJson').on('click', function() {
+          navigator.clipboard.writeText($('#traceRawJsonBox').text()).then(function() {
+            alert('Full Trace JSON Copied!');
+          });
+        });
+      </script>
+    `;
+
+    const html = renderAdminShellPage({
+      title: 'Recharge Lifecycle & Routing Log - Admin Panel',
+      activePath: '/admin/reports/recharge-log',
+      adminName: admin?.name || admin?.username || 'Admin',
+      extraCss,
+      bodyHtml,
+      extraScripts,
     });
 
     response.writeHead(200, {
       'content-type': 'text/html; charset=utf-8',
       'cache-control': 'no-store, no-cache, must-revalidate',
     });
-    response.end(finalHtml);
+    response.end(html);
   }
 
   return {

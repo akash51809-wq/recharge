@@ -144,27 +144,7 @@ module.exports = function createAdminBuyerDaybookPage({
       ? (Number(purchaseMarginMinor) / Number(purchaseAmountMinor) * 100).toFixed(2)
       : '0.00';
 
-    // 6. Redeem Balance (Payout Requests)
-    let totalRedeemCount = 0;
-    let redeemAmountMinor = 0n;
-    try {
-      const redSql = `
-        SELECT
-          COUNT(*) AS redeem_cnt,
-          COALESCE(SUM(amount_minor) FILTER (WHERE status = 'success' OR status = 'pending'), 0) AS redeem_val
-        FROM payout_requests
-        WHERE created_at >= '${startTimestamp}'::timestamptz
-          AND created_at <= '${endTimestamp}'::timestamptz
-          ${userWhereClause}
-      `;
-      const redRes = await db.query(redSql, userParams);
-      totalRedeemCount = parseInt(redRes.rows[0]?.redeem_cnt, 10) || 0;
-      redeemAmountMinor = BigInt(redRes.rows[0]?.redeem_val || 0);
-    } catch (e) {
-      console.warn('[Buyer Daybook] Error fetching redeem KPIs:', e.message);
-    }
-
-    // 7. Operator-wise Purchase Breakdown
+    // 6. Operator-wise Purchase Breakdown
     let opBreakdownRows = [];
     try {
       const opSql = `
@@ -218,7 +198,7 @@ module.exports = function createAdminBuyerDaybookPage({
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Buyer Daybook - Exchange Admin</title>
+  <title>Buyer Daybook - Admin Panel</title>
   <link rel="stylesheet" href="/assets/plugins/bootstrap/css/bootstrap.css">
   <link rel="stylesheet" href="/assets/css/style.css">
   <link rel="stylesheet" href="/assets/css/dark.css">
@@ -270,7 +250,7 @@ module.exports = function createAdminBuyerDaybookPage({
               <i class="fa fa-book text-primary mr-1"></i> Buyer Daybook
             </h3>
             <p class="text-muted small mb-0">
-              Daily summary of opening balance, purchase volume, redeem requests, buyer margin (₹ &amp; %), operator-wise breakdown, and closing balance.
+              Daily summary of opening balance, purchase volume, buyer margin (₹ &amp; %), operator-wise breakdown, and closing balance.
             </p>
           </div>
           <div class="d-flex gap-2">
@@ -316,10 +296,10 @@ module.exports = function createAdminBuyerDaybookPage({
           </form>
         </div>
 
-        <!-- Top 5 Summary Cards -->
+        <!-- Top 4 Summary Cards -->
         <div class="row row-deck mb-4">
           <!-- 1. Opening Balance -->
-          <div class="col-xl-2 col-lg-4 col-md-6 mb-3">
+          <div class="col-xl-3 col-lg-4 col-md-6 mb-3">
             <div class="daybook-kpi-card">
               <div class="kpi-icon-box bg-primary-transparent text-primary">
                 <i class="fa fa-university"></i>
@@ -345,21 +325,7 @@ module.exports = function createAdminBuyerDaybookPage({
             </div>
           </div>
 
-          <!-- 3. Redeem Balance -->
-          <div class="col-xl-2 col-lg-4 col-md-6 mb-3">
-            <div class="daybook-kpi-card">
-              <div class="kpi-icon-box bg-warning-transparent text-warning">
-                <i class="fa fa-money"></i>
-              </div>
-              <div>
-                <small class="text-muted font-weight-bold d-block text-uppercase">Redeem Balance</small>
-                <h4 class="font-weight-bold text-warning mb-0 font-monospace">₹${formatRupeesFromMinor(redeemAmountMinor)}</h4>
-                <small class="text-muted">${totalRedeemCount} payout req(s)</small>
-              </div>
-            </div>
-          </div>
-
-          <!-- 4. Get / Paid Margin -->
+          <!-- 3. Get / Paid Margin -->
           <div class="col-xl-3 col-lg-6 col-md-6 mb-3">
             <div class="daybook-kpi-card">
               <div class="kpi-icon-box bg-success-transparent text-success">

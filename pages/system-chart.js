@@ -7,7 +7,7 @@ module.exports = function createSystemChartPage() {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Exchange System Architecture & Feature Chart</title>
+  <title>Recharge System Architecture & Feature Chart</title>
   <link rel="stylesheet" href="/assets/plugins/bootstrap/css/bootstrap.css">
   <link rel="stylesheet" href="/assets/css/icons.css">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -286,7 +286,7 @@ module.exports = function createSystemChartPage() {
           <span class="badge badge-light px-3 py-1 font-weight-bold text-dark mb-2" style="font-size:11.5px; letter-spacing:0.5px;">
             <i class="fa fa-book mr-1 text-primary"></i> SYSTEM KNOWLEDGE BASE &amp; FLOW CHART
           </span>
-          <h1 class="hero-title">Exchange System Architecture, Features &amp; Logic Chart</h1>
+          <h1 class="hero-title">Recharge System Architecture, Features &amp; Logic Chart</h1>
           <p class="hero-subtitle">
             This internal page is accessed directly via <code>/chart</code> (it is not linked in public user or admin navigation menus). It provides a complete reference for system features, mathematical formulas, security rules, and backend workflows.
           </p>
@@ -562,7 +562,7 @@ module.exports = function createSystemChartPage() {
           <span class="feature-route">/admin/settings/service-settings</span>
         </div>
         <div class="card-feature-body">
-          <p>These 9 settings govern the core workflow of the exchange system. Each setting features a compact <b>ON/OFF</b> toggle switch:</p>
+          <p>These 9 settings govern the core workflow of the recharge system. Each setting features a compact <b>ON/OFF</b> toggle switch:</p>
 
           <div class="table-responsive">
             <table class="table table-bordered table-striped">
@@ -917,7 +917,7 @@ module.exports = function createSystemChartPage() {
 
   <footer class="bg-dark text-white py-4 text-center border-top">
     <div class="container">
-      <p class="mb-1 font-weight-bold">Exchange System Logic &amp; Architecture Map</p>
+      <p class="mb-1 font-weight-bold">Recharge System Logic &amp; Architecture Map</p>
       <small class="text-muted">Direct Access Only — Confidential Internal Documentation</small>
     </div>
   </footer>

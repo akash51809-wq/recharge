@@ -6,7 +6,6 @@ const createBuyerApiService = require('../lib/buyer-api-service');
 const { fetchEzytmOperatorLookup } = require('../lib/plan-api-service');
 const { sendWhatsappNotification, sendSmsNotification, sendEmailNotification } = require('../lib/notification-service');
 const { createSupabaseDbPool } = require('../lib/supabase');
-const { releaseExpiredLiens } = require('../lib/wallet-helper');
 
 describe('Production Readiness & Security Hardening Fixes', () => {
 
@@ -142,36 +141,6 @@ describe('Production Readiness & Security Hardening Fixes', () => {
       smsResult.error.toLowerCase().includes('forbidden') ||
       smsResult.error.toLowerCase().includes('ssrf')
     );
-  });
-
-  it('Atomic Transaction in releaseExpiredLiens wraps execution with BEGIN/COMMIT', async () => {
-    const executed = [];
-    const mockClient = {
-      query: async (sql, params) => {
-        executed.push({ sql: sql.trim(), params });
-        if (sql.includes('SELECT id, seller_user_id')) {
-          return {
-            rowCount: 1,
-            rows: [{ id: 'lien-uuid-1', seller_user_id: 'seller-user-1', amount_minor: '5000' }],
-          };
-        }
-        return { rowCount: 1, rows: [] };
-      },
-      release: () => { executed.push({ sql: 'RELEASE' }); },
-    };
-
-    const mockPool = {
-      connect: async () => mockClient,
-      query: mockClient.query,
-    };
-
-    await releaseExpiredLiens(mockPool);
-
-    assert.ok(executed.some(e => e.sql === 'BEGIN'), 'Must start transaction with BEGIN');
-    assert.ok(executed.some(e => e.sql.includes('UPDATE seller_wallet_liens')), 'Must update lien status');
-    assert.ok(executed.some(e => e.sql.includes('UPDATE wallets')), 'Must update wallet balance');
-    assert.ok(executed.some(e => e.sql === 'COMMIT'), 'Must commit transaction');
-    assert.ok(executed.some(e => e.sql === 'RELEASE'), 'Must release client back to pool');
   });
 
   it('Default DB_POOL_MAX is upgraded to 25 for high concurrency', () => {

@@ -135,7 +135,7 @@ test('Admin User List Client Script Verification', async (t) => {
     assert.equal(clientScript.includes('[data-margin]'), false, 'Must NOT listen to [data-margin]');
   });
 
-  await t.test('client script provides API token copy, generate, IP whitelist, callback URL and seller API controls', () => {
+  await t.test('client script provides API token copy, generate, IP whitelist, callback URL and omits removed seller API controls', () => {
     // API Token & Webhook & IP Whitelist controls
     assert.equal(clientScript.includes('configApiTokenInput'), true, 'Must have API Token input');
     assert.equal(clientScript.includes('btnCopyToken'), true, 'Must have Copy Token button');
@@ -143,11 +143,11 @@ test('Admin User List Client Script Verification', async (t) => {
     assert.equal(clientScript.includes('configIpsInput'), true, 'Must have Whitelisted IPs textarea');
     assert.equal(clientScript.includes('configCallbackUrlInput'), true, 'Must have Callback URL input');
 
-    // Seller API controls
-    assert.equal(clientScript.includes('addSellerApiForm'), true, 'Must have Add Seller API form');
-    assert.equal(clientScript.includes('data-toggle-api'), true, 'Must have Toggle Seller API button');
-    assert.equal(clientScript.includes('data-delete-api'), true, 'Must have Delete Seller API button');
-    assert.equal(clientScript.includes('/seller-api'), true, 'Must call seller-api endpoints');
+    // Seller API controls must be removed
+    assert.equal(clientScript.includes('addSellerApiForm'), false, 'Must NOT have Add Seller API form');
+    assert.equal(clientScript.includes('data-toggle-api'), false, 'Must NOT have Toggle Seller API button');
+    assert.equal(clientScript.includes('data-delete-api'), false, 'Must NOT have Delete Seller API button');
+    assert.equal(clientScript.includes('/seller-api'), false, 'Must NOT call seller-api endpoints');
   });
 });
 

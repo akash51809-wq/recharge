@@ -29,7 +29,6 @@ module.exports = function createAdminInvoicePage({ db, formatMinorUnits }) {
     const selectedYear = String(searchParams.get('year') || defaultLast.year).trim();
     const selectedMonth = String(searchParams.get('month') || defaultLast.month).trim().padStart(2, '0');
     const selectedMonthYear = `${selectedYear}-${selectedMonth}`;
-    const activeTab = String(searchParams.get('tab') || 'seller').trim().toLowerCase(); // 'seller' or 'buyer'
     const statusFilter = String(searchParams.get('status') || 'all').trim().toLowerCase();
     const search = String(searchParams.get('search') || '').trim();
 
@@ -56,41 +55,7 @@ module.exports = function createAdminInvoicePage({ db, formatMinorUnits }) {
       `<option value="${m.value}"${m.value === selectedMonth ? ' selected' : ''}>${m.name}</option>`
     );
 
-    // 1. Fetch Seller Invoices
-    const sellerParams = [selectedMonthYear];
-    let sellerConditions = ['inv.month_year = $1', 'u.deleted_at IS NULL'];
-
-    if (statusFilter && statusFilter !== 'all') {
-      if (statusFilter === 'waiting_for_approval') {
-        sellerConditions.push("(inv.status = 'waiting_for_approval' OR inv.status = 'uploaded')");
-      } else if (statusFilter === 'approved') {
-        sellerConditions.push("(inv.status = 'approved' OR inv.status = 'verified')");
-      } else if (statusFilter === 'pending') {
-        sellerConditions.push("inv.status = 'pending'");
-      }
-    }
-
-    if (search) {
-      sellerParams.push(`%${search}%`);
-      const pIdx = sellerParams.length;
-      sellerConditions.push(`(u.name ILIKE $${pIdx} OR u.username ILIKE $${pIdx} OR COALESCE(u.business_name, '') ILIKE $${pIdx} OR COALESCE(u.gst_number, k.gst_number, '') ILIKE $${pIdx})`);
-    }
-
-    const sellersRes = await db.query(
-      `SELECT inv.id, inv.user_id, inv.month_year, inv.redeem_amount_minor,
-              inv.taxable_amount_minor, inv.cgst_amount_minor, inv.sgst_amount_minor, inv.igst_amount_minor,
-              inv.file_name, inv.file_mime, inv.status, inv.created_at, inv.updated_at,
-              u.name AS user_name, u.username, u.business_name, u.state AS user_state,
-              COALESCE(u.gst_number, k.gst_number, '-') AS gst_number
-       FROM seller_gst_invoices inv
-       JOIN users u ON u.id = inv.user_id
-       LEFT JOIN user_kyc k ON k.user_id = u.id
-       WHERE ${sellerConditions.join(' AND ')}
-       ORDER BY inv.created_at DESC`,
-      sellerParams,
-    );
-
-    // 2. Fetch Buyer Invoices
+    // Fetch Buyer Invoices
     const buyerParams = [selectedMonthYear];
     let buyerConditions = ['inv.month_year = $1', 'u.deleted_at IS NULL'];
 
@@ -118,77 +83,6 @@ module.exports = function createAdminInvoicePage({ db, formatMinorUnits }) {
        ORDER BY inv.created_at DESC`,
       buyerParams,
     );
-
-    // Render Seller Rows
-    const sellerRowsHtml = sellersRes.rows.map((row) => {
-      const invAmt = BigInt(row.redeem_amount_minor || 0);
-      const taxAmt = BigInt(row.taxable_amount_minor || 0);
-      const cgstAmt = BigInt(row.cgst_amount_minor || 0);
-      const sgstAmt = BigInt(row.sgst_amount_minor || 0);
-      const igstAmt = BigInt(row.igst_amount_minor || 0);
-
-      // Status logic: pending, waiting_for_approval, approved
-      let normStatus = (row.status || 'pending').toLowerCase();
-      if (normStatus === 'uploaded') normStatus = 'waiting_for_approval';
-      if (normStatus === 'verified') normStatus = 'approved';
-
-      let statusBadge = '';
-      if (normStatus === 'approved') {
-        statusBadge = `<span class="badge" style="background:#dcfce7;color:#15803d;border:1px solid #bbf7d0;font-weight:700;padding:6px 14px;border-radius:20px;font-size:12px;"><i class="fa fa-check-circle mr-1"></i> Approved</span>`;
-      } else if (normStatus === 'waiting_for_approval') {
-        statusBadge = `<span class="badge" style="background:#e0f2fe;color:#0369a1;border:1px solid #bae6fd;font-weight:700;padding:6px 14px;border-radius:20px;font-size:12px;"><i class="fa fa-hourglass-half mr-1"></i> Waiting for Approval</span>`;
-      } else {
-        statusBadge = `<span class="badge" style="background:#fef3c7;color:#92400e;border:1px solid #fcd34d;font-weight:700;padding:6px 14px;border-radius:20px;font-size:12px;"><i class="fa fa-clock-o mr-1"></i> Pending</span>`;
-      }
-
-      // Actions / View Invoice Button
-      let actionHtml = '';
-      if (normStatus === 'approved') {
-        actionHtml = `
-          <a href="/api/admin/invoices/download?id=${escapeHtml(row.id)}" target="_blank" class="btn btn-sm btn-outline-primary font-weight-bold" title="Download Approved Invoice">
-            <i class="fa fa-file-pdf-o mr-1"></i> View Invoice
-          </a>
-        `;
-      } else if (normStatus === 'waiting_for_approval') {
-        actionHtml = `
-          <div class="d-inline-flex align-items-center gap-1">
-            <a href="/api/admin/invoices/download?id=${escapeHtml(row.id)}" target="_blank" class="btn btn-sm btn-outline-primary font-weight-bold mr-1" title="Review Invoice File">
-              <i class="fa fa-eye mr-1"></i> View Invoice
-            </a>
-            <button type="button" class="btn btn-sm btn-success font-weight-bold btn-approve-seller" data-id="${escapeHtml(row.id)}" title="Confirm & Approve">
-              <i class="fa fa-check mr-1"></i> Confirm
-            </button>
-          </div>
-        `;
-      } else {
-        actionHtml = `<span class="text-muted small font-italic"><i class="fa fa-upload mr-1"></i> Pending Upload</span>`;
-      }
-
-      const [y, m] = (row.month_year || selectedMonthYear).split('-');
-      const mName = getMonthName(m);
-
-      return `
-        <tr>
-          <td class="text-center font-monospace font-weight-bold">${escapeHtml(y)}</td>
-          <td class="text-center font-weight-bold text-dark">${escapeHtml(mName)}</td>
-          <td>
-            <div class="font-weight-bold text-dark">${escapeHtml(row.user_name || 'Seller')}</div>
-            <div class="small text-muted font-monospace"><i class="fa fa-user mr-1"></i>${escapeHtml(row.username)}</div>
-            ${row.business_name ? `<div class="small text-secondary">${escapeHtml(row.business_name)}</div>` : ''}
-          </td>
-          <td class="font-monospace font-weight-bold text-dark">${escapeHtml(row.gst_number || '-')}</td>
-          <td class="text-right font-monospace text-dark font-weight-bold">₹${formatMinorUnits(taxAmt)}</td>
-          <td class="text-right font-monospace text-muted">₹${formatMinorUnits(cgstAmt)}</td>
-          <td class="text-right font-monospace text-muted">₹${formatMinorUnits(sgstAmt)}</td>
-          <td class="text-right font-monospace text-muted">₹${formatMinorUnits(igstAmt)}</td>
-          <td class="text-right font-monospace font-weight-bold text-primary" style="font-size:14px;">₹${formatMinorUnits(invAmt)}</td>
-          <td class="text-center">${statusBadge}</td>
-          <td class="text-center small text-muted font-monospace">${escapeHtml(formatDisplayDate(row.created_at))}</td>
-          <td class="text-center small text-muted font-monospace">${escapeHtml(row.updated_at && row.updated_at !== row.created_at ? formatDisplayDate(row.updated_at) : '-')}</td>
-          <td class="text-center">${actionHtml}</td>
-        </tr>
-      `;
-    }).join('');
 
     // Render Buyer Rows
     const buyerRowsHtml = buyersRes.rows.map((row) => {
@@ -267,7 +161,7 @@ module.exports = function createAdminInvoicePage({ db, formatMinorUnits }) {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>GST Invoices - Exchange Admin</title>
+  <title>GST Invoices - Admin Panel</title>
   <link rel="stylesheet" href="/assets/plugins/bootstrap/css/bootstrap.css">
   <link rel="stylesheet" href="/assets/css/style.css">
   <link rel="stylesheet" href="/assets/css/dark.css">
@@ -370,19 +264,16 @@ module.exports = function createAdminInvoicePage({ db, formatMinorUnits }) {
             <h4 class="page-title mb-1 text-dark font-weight-bold">
               <i class="fa fa-file-text-o mr-2 text-primary"></i> GST Invoices Management
             </h4>
-            <div class="text-muted small">Manage monthly Seller Redeem GST invoices and Buyer Wallet Topup invoices</div>
+            <div class="text-muted small">Manage monthly Buyer Wallet Topup GST invoices</div>
           </div>
           <div class="text-muted small">
             Admin State: <strong class="text-dark">${escapeHtml(adminState)}</strong> (Place of Supply)
           </div>
         </div>
 
-        <!-- High-Contrast Tab Buttons -->
+        <!-- High-Contrast Tab Header -->
         <div class="invoice-nav-tabs">
-          <a class="invoice-tab-btn ${activeTab === 'seller' ? 'active' : ''}" href="/admin/invoice?year=${escapeHtml(selectedYear)}&month=${escapeHtml(selectedMonth)}&tab=seller">
-            <i class="fa fa-upload mr-2"></i> Seller GST Invoice (${sellersRes.rowCount})
-          </a>
-          <a class="invoice-tab-btn ${activeTab === 'buyer' ? 'active' : ''}" href="/admin/invoice?year=${escapeHtml(selectedYear)}&month=${escapeHtml(selectedMonth)}&tab=buyer">
+          <a class="invoice-tab-btn active" href="/admin/invoice?year=${escapeHtml(selectedYear)}&month=${escapeHtml(selectedMonth)}">
             <i class="fa fa-shopping-cart mr-2"></i> Buyer GST Invoice (${buyersRes.rowCount})
           </a>
         </div>
@@ -390,7 +281,6 @@ module.exports = function createAdminInvoicePage({ db, formatMinorUnits }) {
         <!-- Filter Bar -->
         <div class="filter-card">
           <form method="GET" action="/admin/invoice" id="invoiceFilterForm">
-            <input type="hidden" name="tab" value="${escapeHtml(activeTab)}">
             <div class="row align-items-end">
               <div class="col-md-2 col-sm-6 mb-2">
                 <label class="small font-weight-bold text-muted mb-1">Select Year:</label>
@@ -408,14 +298,8 @@ module.exports = function createAdminInvoicePage({ db, formatMinorUnits }) {
                 <label class="small font-weight-bold text-muted mb-1">Status:</label>
                 <select name="status" class="form-control form-control-sm">
                   <option value="all" ${statusFilter === 'all' ? 'selected' : ''}>All Status</option>
-                  ${activeTab === 'seller' ? `
-                    <option value="pending" ${statusFilter === 'pending' ? 'selected' : ''}>Pending (Not Uploaded)</option>
-                    <option value="waiting_for_approval" ${statusFilter === 'waiting_for_approval' ? 'selected' : ''}>Waiting for Approval</option>
-                    <option value="approved" ${statusFilter === 'approved' ? 'selected' : ''}>Approved</option>
-                  ` : `
-                    <option value="pending" ${statusFilter === 'pending' ? 'selected' : ''}>Pending Approval</option>
-                    <option value="approved" ${statusFilter === 'approved' ? 'selected' : ''}>Approved</option>
-                  `}
+                  <option value="pending" ${statusFilter === 'pending' ? 'selected' : ''}>Pending Approval</option>
+                  <option value="approved" ${statusFilter === 'approved' ? 'selected' : ''}>Approved</option>
                 </select>
               </div>
               <div class="col-md-3 col-sm-6 mb-2">
@@ -426,52 +310,13 @@ module.exports = function createAdminInvoicePage({ db, formatMinorUnits }) {
                 <button type="submit" class="btn btn-primary btn-sm px-3 mr-1 font-weight-bold">
                   <i class="fa fa-filter mr-1"></i> Filter
                 </button>
-                <a href="/admin/invoice?tab=${escapeHtml(activeTab)}" class="btn btn-outline-secondary btn-sm">Reset</a>
+                <a href="/admin/invoice" class="btn btn-outline-secondary btn-sm">Reset</a>
               </div>
             </div>
           </form>
         </div>
 
-        ${activeTab === 'seller' ? `
-          <!-- Seller Invoices Card -->
-          <div class="inv-table-card">
-            <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
-              <h5 class="card-title mb-0 font-weight-bold text-dark">
-                <i class="fa fa-list mr-2 text-primary"></i> Seller GST Invoices for ${escapeHtml(monthLabel)}
-              </h5>
-              <div class="d-flex align-items-center gap-2">
-                <span class="badge mr-2" style="background:#fef3c7;color:#92400e;border:1px solid #fcd34d;">Pending = Not Uploaded</span>
-                <span class="badge mr-2" style="background:#e0f2fe;color:#0369a1;border:1px solid #bae6fd;">Waiting for Approval = Uploaded</span>
-                <span class="badge" style="background:#dcfce7;color:#15803d;border:1px solid #bbf7d0;">Approved = Verified</span>
-              </div>
-            </div>
-            <div class="table-responsive">
-              <table class="table table-bordered table-inv mb-0">
-                <thead>
-                  <tr>
-                    <th class="text-center">Year</th>
-                    <th class="text-center">Month</th>
-                    <th>Seller Name</th>
-                    <th>Seller GST No</th>
-                    <th class="text-right">Taxable Amount</th>
-                    <th class="text-right">CGST Amt</th>
-                    <th class="text-right">SGST Amt</th>
-                    <th class="text-right">IGST Amt</th>
-                    <th class="text-right">Invoice Amount</th>
-                    <th class="text-center">Status</th>
-                    <th class="text-center">Added Date</th>
-                    <th class="text-center">Updated Date</th>
-                    <th class="text-center">Action / View</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${sellerRowsHtml || `<tr><td colspan="13" class="text-center py-5 text-muted font-weight-bold">No seller invoices found for ${escapeHtml(monthLabel)}.</td></tr>`}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        ` : `
-          <!-- Buyer Invoices Card -->
+        <!-- Buyer Invoices Card -->
           <div class="inv-table-card">
             <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
               <div>
@@ -512,7 +357,6 @@ module.exports = function createAdminInvoicePage({ db, formatMinorUnits }) {
               </table>
             </div>
           </div>
-        `}
 
       </div>
     </div>
@@ -543,29 +387,6 @@ module.exports = function createAdminInvoicePage({ db, formatMinorUnits }) {
   <script src="/assets/plugins/bootstrap/js/bootstrap.min.js"></script>
   <script src="/auth-client.js"></script>
   <script>
-    // Seller Approve Handler
-    document.querySelectorAll('.btn-approve-seller').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        const id = btn.dataset.id;
-        if (!confirm('Are you sure you want to approve this Seller GST Invoice?')) return;
-        btn.disabled = true;
-        try {
-          const res = await fetch('/api/admin/invoices/seller/approve', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            credentials: 'same-origin',
-            body: JSON.stringify({ id })
-          });
-          const d = await res.json();
-          if (!res.ok) throw new Error(d.error || 'Failed to approve invoice.');
-          window.location.reload();
-        } catch (err) {
-          alert('Error: ' + err.message);
-          btn.disabled = false;
-        }
-      });
-    });
-
     // Buyer Single Approve Handler
     document.querySelectorAll('.btn-approve-buyer').forEach(btn => {
       btn.addEventListener('click', async () => {

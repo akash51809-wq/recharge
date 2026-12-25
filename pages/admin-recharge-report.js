@@ -2,14 +2,8 @@
 
 const { escapeHtml } = require('../lib/page-utils');
 const { renderAdminNavigation } = require('../config/admin-panel-menu');
+const { renderAdminShellPage } = require('../lib/admin-dashboard-ui');
 const { addPanelChrome } = require('../lib/panel-chrome');
-const { checkAndSuspendSellerApiOnDailyRefund } = require('../lib/seller-api-rules');
-const {
-  getWalletMode,
-  holdDisputeLien,
-  releaseDisputeLien,
-  applyDisputeRefundPenalty,
-} = require('../lib/wallet-helper');
 const { assertSafePublicUrl } = require('../lib/ssrf-filter');
 
 const CIRCLES = [
@@ -27,6 +21,8 @@ module.exports = function createAdminRechargeReportPage({
   decryptMobile,
   sendJson,
   httpError,
+  dispatchBuyerCallback,
+  getGeneralSettings,
 }) {
 
   function getTodayString() {
@@ -56,15 +52,54 @@ module.exports = function createAdminRechargeReportPage({
     }
   }
 
+  function formatShortDateTime(isoString) {
+    if (!isoString) return '-';
+    try {
+      const d = new Date(isoString);
+      const parts = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Asia/Kolkata',
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false,
+      }).formatToParts(d).reduce((acc, p) => { acc[p.type] = p.value; return acc; }, {});
+      return `${parts.day}-${parts.month}-${parts.year} ${parts.hour}:${parts.minute}:${parts.second}`;
+    } catch {
+      return String(isoString).replace('T', ' ').slice(0, 19);
+    }
+  }
+
+  function renderTableHeaderHtml() {
+    return `
+      <tr>
+        <th>RECHARGE ID</th>
+        <th>DATE &amp; TIME</th>
+        <th>USER DETAILS</th>
+        <th>OPERATOR</th>
+        <th>CIRCLE</th>
+        <th>NUMBER</th>
+        <th>AMOUNT</th>
+        <th class="text-center">STATUS</th>
+        <th>API</th>
+        <th>OPT ID / <span class="hdr-sup">SUPPLIER ID</span> / <span class="hdr-cli">CLIENT ID</span></th>
+        <th class="text-center">MODE</th>
+        <th class="text-center" style="width:74px;">ACTION</th>
+      </tr>
+    `;
+  }
+
   /**
    * Helper to format table rows HTML
    */
   function renderTableRows(rows) {
     if (!rows || rows.length === 0) {
-      return '<tr><td colspan="12" class="text-center py-5 text-muted font-weight-bold">No recharge transactions found.</td></tr>';
+      return '<tr><td colspan="12" class="text-center py-4 text-muted font-weight-bold">No recharge transactions found.</td></tr>';
     }
 
-    return rows.map((row, index) => {
+    return rows.map((row) => {
       const amtMinor = BigInt(row.amount_minor || '0');
 
       let mobile = row.mobile_number || '';
@@ -73,122 +108,102 @@ module.exports = function createAdminRechargeReportPage({
       }
 
       const payload = typeof row.response_payload === 'object' && row.response_payload !== null ? row.response_payload : {};
-      let durationSec = '1.0s';
-      if (payload.duration_ms) {
-        durationSec = (Number(payload.duration_ms) / 1000).toFixed(1) + 's';
+      let durationText = '1 sec';
+      if (payload.duration_ms !== undefined && payload.duration_ms !== null) {
+        const ms = Number(payload.duration_ms);
+        durationText = ms >= 1000 ? `${Math.round(ms / 1000)} sec` : `${ms} ms`;
       } else if (row.updated_at && row.created_at) {
-        const diffMs = Math.max(500, new Date(row.updated_at).getTime() - new Date(row.created_at).getTime());
-        durationSec = (diffMs / 1000).toFixed(1) + 's';
+        const diffSec = Math.max(0, Math.round((new Date(row.updated_at).getTime() - new Date(row.created_at).getTime()) / 1000));
+        durationText = `${diffSec} sec`;
       }
 
-      let statusBadge = '<span class="badge badge-secondary px-2 py-1">Unknown</span>';
+      const reqTime = formatShortDateTime(row.request_received_at || row.created_at);
+      const resTime = formatShortDateTime(row.response_at || row.updated_at || row.created_at);
+
+      let statusHtml = '<span class="st-pill st-unknown">Unknown</span>';
       if (row.status === 'successful') {
-        statusBadge = '<span class="badge badge-success px-2 py-1" style="background:#10b981;font-size:10px;"><i class="fa fa-check-circle mr-1"></i> SUCCESS</span>';
+        statusHtml = '<span class="st-pill st-success">Success</span>';
       } else if (row.status === 'pending' || row.status === 'processing') {
-        statusBadge = '<span class="badge badge-warning text-white px-2 py-1" style="background:#f59e0b;font-size:10px;"><i class="fa fa-clock-o mr-1"></i> PENDING</span>';
+        statusHtml = '<span class="st-pill st-pending">Pending</span>';
       } else if (row.status === 'failed') {
-        statusBadge = '<span class="badge badge-danger px-2 py-1" style="background:#ef4444;font-size:10px;"><i class="fa fa-times-circle mr-1"></i> FAILED</span>';
+        statusHtml = '<span class="st-pill st-failed">Failure</span>';
       } else if (row.status === 'refunded') {
-        statusBadge = '<span class="badge badge-info px-2 py-1" style="background:#0ea5e9;font-size:10px;"><i class="fa fa-undo mr-1"></i> REFUNDED</span>';
+        statusHtml = '<span class="st-pill st-refunded">Refunded</span>';
       }
 
       const supplierId = payload.supplierTxnId || payload.txnid || payload.operatorTxnId || '-';
       const opeId = row.provider_reference || '-';
-      const systemRechargeId = 'RCH-' + row.id.slice(0, 8).toUpperCase();
-      const amountFormatted = (Number(amtMinor) / 100).toFixed(2);
+      const clientId = row.idempotency_key || '-';
+      const shortRechargeId = row.short_id || row.id.replace(/-/g, '').slice(0, 7).toUpperCase();
+      const amountFormatted = (Number(amtMinor) / 100).toFixed(2).replace(/\.00$/, '');
       const isSuccess = row.status === 'successful';
+      const isPending = row.status === 'pending' || row.status === 'processing' || row.status === 'in_process';
 
       const amtNum = Number(amtMinor || 0n);
       const buyerMarginAmt = (Number(row.margin_minor || 0) / 100).toFixed(2);
       const buyerMarginPct = row.buyer_margin_percent != null && Number(row.buyer_margin_percent) > 0
         ? Number(row.buyer_margin_percent).toFixed(2)
-        : (amtNum > 0 && row.margin_minor ? ((Number(row.margin_minor) / amtNum) * 100).toFixed(2) : '0.00');
+        : (amtNum > 0 && row.margin_minor ? ((Number(row.margin_minor) / amtNum) * 100).toFixed(2) : '0');
 
-      const sellerMarginAmt = (Number(row.seller_margin_minor || 0) / 100).toFixed(2);
-      const sellerMarginPct = row.seller_margin_percent != null && Number(row.seller_margin_percent) > 0
-        ? Number(row.seller_margin_percent).toFixed(2)
-        : (amtNum > 0 && row.seller_margin_minor ? ((Number(row.seller_margin_minor) / amtNum) * 100).toFixed(2) : '0.00');
+      const closingBalVal = payload.closing_balance || payload.closingBalance || (row.closing_balance_minor != null ? (Number(row.closing_balance_minor) / 100).toFixed(2) : '-');
+      const apiName = payload.api_name || payload.apiName || (Array.isArray(payload.routing_attempts) && payload.routing_attempts[0]?.seller_api_name) || 'Admin API';
+      const rehitCount = Number(payload.rehit_count || (Array.isArray(payload.routing_attempts) && payload.routing_attempts.length > 1 ? payload.routing_attempts.length - 1 : 0) || 0);
+      const modeVal = String(payload.mode || payload.inbound_request?.mode || 'API').toUpperCase();
+      const userLabel = row.buyer_business_name || row.buyer_name || row.buyer_username || 'N/A';
+      const userMobile = row.buyer_username || '-';
 
       return `
-        <tr data-order-id="${row.id}">
-          <td class="text-center font-weight-bold text-muted">${index + 1}</td>
+        <tr data-order-id="${escapeHtml(row.id)}">
           <td>
-            <div class="d-flex align-items-center">
-              <span class="badge badge-light border text-monospace font-weight-bold py-1 px-1" style="font-size:10.5px;letter-spacing:0.3px;" title="${row.id}">
-                ${systemRechargeId}
-              </span>
-              <button class="btn btn-xs btn-outline-secondary ml-1 py-0 px-1 border-0" onclick="navigator.clipboard.writeText('${row.id}')" title="Copy Full UUID">
-                <i class="fa fa-copy" style="font-size:10px;"></i>
-              </button>
-            </div>
+            <div class="rid-val" title="Full ID: ${escapeHtml(row.id)}">${escapeHtml(shortRechargeId)}</div>
+            ${rehitCount > 0 ? `<span class="rehit-badge">Rehit : ${rehitCount}</span>` : ''}
+          </td>
+          <td class="dt-cell">
+            <div>${escapeHtml(reqTime)}</div>
+            <div>${escapeHtml(resTime)}</div>
+            <div class="dt-dur">${escapeHtml(durationText)}</div>
           </td>
           <td>
-            <span class="font-weight-bold text-dark d-block" style="font-size:11px;">${formatDateTime(row.created_at)}</span>
-            <span class="badge badge-pill badge-primary-light text-primary border font-weight-bold mt-1" style="font-size:9.5px;background:#eef2ff;">
-              ⏱️ ${durationSec}
-            </span>
+            <div class="usr-name text-truncate" title="${escapeHtml(userLabel)}">${escapeHtml(userLabel)}</div>
+            <div class="usr-mob">M : ${escapeHtml(userMobile)}</div>
           </td>
-          <td>
-            <span class="font-weight-bold text-dark d-block text-truncate" style="max-width:115px;" title="${escapeHtml(row.buyer_name || '')}">${escapeHtml(row.buyer_name || row.buyer_username || 'N/A')}</span>
-            <small class="text-muted text-monospace d-block text-truncate" style="max-width:115px;">@${escapeHtml(row.buyer_username || 'n/a')}</small>
-            <div class="mt-1">
-              <span class="badge badge-success font-weight-bold px-1 py-0 text-white" style="font-size:9.5px;background:#10b981;" title="Buyer Received Margin: ${buyerMarginPct}% (₹${buyerMarginAmt})">
-                Margin: ${buyerMarginPct}% (₹${buyerMarginAmt})
-              </span>
-            </div>
+          <td class="op-cell">${escapeHtml(row.operator_name || row.operator_code || '-')}</td>
+          <td class="cir-cell">${escapeHtml(row.circle_name || 'All')}</td>
+          <td class="num-cell">${escapeHtml(mobile)}</td>
+          <td class="amt-cell">
+            <div class="amt-main">${escapeHtml(amountFormatted)}</div>
+            <div class="amt-sub" title="Margin: ${escapeHtml(buyerMarginPct)}% (₹${escapeHtml(buyerMarginAmt)})">M : ${escapeHtml(buyerMarginAmt)} (${escapeHtml(buyerMarginPct)}%)</div>
+            <div class="amt-sub">B : ${escapeHtml(String(closingBalVal))}</div>
           </td>
-          <td>
-            ${row.seller_user_id ? `
-              <span class="font-weight-bold text-dark d-block text-truncate" style="max-width:115px;" title="${escapeHtml(row.seller_name || '')}">${escapeHtml(row.seller_name || row.seller_username || 'Seller')}</span>
-              <small class="text-muted text-monospace d-block text-truncate" style="max-width:115px;">@${escapeHtml(row.seller_username || 'n/a')}</small>
-              <div class="mt-1">
-                <span class="badge badge-info font-weight-bold px-1 py-0 text-white" style="font-size:9.5px;background:#0284c7;" title="Seller Debited Margin: ${sellerMarginPct}% (₹${sellerMarginAmt})">
-                  Margin: ${sellerMarginPct}% (₹${sellerMarginAmt})
-                </span>
-              </div>
-            ` : '<span class="badge badge-light border text-muted" style="font-size:9.5px;">Direct / None</span>'}
+          <td class="text-center">${statusHtml}</td>
+          <td class="api-cell">
+            <span>${escapeHtml(apiName)}</span>
+            <i class="fa fa-info-circle api-info-ico" title="${escapeHtml(apiName)} (${escapeHtml(row.operator_code || '')})"></i>
           </td>
-          <td>
-            <span class="font-weight-bold text-dark d-block text-truncate" style="max-width:105px;" title="${escapeHtml(row.operator_name || '')}">${escapeHtml(row.operator_name || row.operator_code || '-')}</span>
-            <small class="text-muted d-block text-truncate" style="max-width:105px;">${escapeHtml(row.circle_name || 'All')}</small>
+          <td class="ids-cell">
+            <div class="id-opt" title="Opt ID: ${escapeHtml(opeId)}">O : ${escapeHtml(opeId)}</div>
+            <div class="id-sup" title="Supplier ID: ${escapeHtml(supplierId)}">S : ${escapeHtml(supplierId)}</div>
+            <div class="id-cli" title="Client ID: ${escapeHtml(clientId)}">C : ${escapeHtml(clientId)}</div>
           </td>
-          <td>
-            <strong class="text-dark font-weight-bold text-monospace" style="letter-spacing:0.2px;font-size:11.5px;">${escapeHtml(mobile)}</strong>
-          </td>
-          <td class="text-right">
-            <strong class="text-dark font-weight-bold" style="font-size:12.5px;">₹${amountFormatted}</strong>
-          </td>
-          <td class="text-center">${statusBadge}</td>
-          <td class="text-monospace ope-cell text-truncate" style="font-size:11px;max-width:90px;" title="${escapeHtml(opeId)}">${escapeHtml(opeId)}</td>
-          <td>
-            <div class="text-monospace text-primary font-weight-bold text-truncate" style="font-size:10.5px;max-width:115px;" title="Supplier Txn ID: ${escapeHtml(supplierId)}">${escapeHtml(supplierId)}</div>
-            <small class="text-muted text-monospace text-truncate d-block" style="font-size:10px;max-width:115px;" title="Client Ref ID: ${escapeHtml(row.idempotency_key || '-')}">Ref: ${escapeHtml(row.idempotency_key || '-')}</small>
-          </td>
+          <td class="text-center mode-cell">${escapeHtml(modeVal)}</td>
           <td class="text-center">
-            <div class="d-flex align-items-center justify-content-center" style="gap: 4px;">
+            <div class="act-cluster">
+              <button type="button" class="btn-action-icon btn-act-succ btn-action-success"
+                      data-id="${escapeHtml(row.id)}" data-ref="${escapeHtml(clientId)}" data-ope="${escapeHtml(opeId === '-' ? '' : opeId)}"
+                      title="Mark Pending Recharge as Success" ${isPending ? '' : 'disabled'}>S</button>
               <button type="button" class="btn-action-icon btn-act-fail btn-action-fail"
-                      data-id="${row.id}" data-ref="${escapeHtml(row.idempotency_key)}"
-                      title="Mark as Fail &amp; Refund Buyer" ${isSuccess ? '' : 'disabled'}>
-                <i class="fa fa-times"></i>
-              </button>
+                      data-id="${escapeHtml(row.id)}" data-ref="${escapeHtml(clientId)}"
+                      title="Mark as Fail &amp; Refund Buyer" ${isSuccess || isPending ? '' : 'disabled'}>F</button>
               <button type="button" class="btn-action-icon btn-act-dispute btn-action-dispute"
-                      data-id="${row.id}" data-disp="${row.dispute_status || 'none'}" data-reason="${escapeHtml(row.dispute_reason || '')}"
-                      title="Dispute Management / Fake Complaint">
-                <i class="fa fa-gavel"></i>
-              </button>
+                      data-id="${escapeHtml(row.id)}" data-disp="${escapeHtml(row.dispute_status || 'none')}" data-reason="${escapeHtml(row.dispute_reason || '')}"
+                      title="Dispute Management / Fake Complaint">C</button>
               <button type="button" class="btn-action-icon btn-act-cb btn-action-resend-cb"
-                      data-id="${row.id}" title="Resend Webhook Callback to Buyer">
-                <i class="fa fa-paper-plane"></i>
-              </button>
+                      data-id="${escapeHtml(row.id)}" title="Resend Webhook Callback to Buyer">CB</button>
               <button type="button" class="btn-action-icon btn-act-log btn-action-log"
-                      data-id="${row.id}" title="View Complete Recharge Waterfall Log">
-                <i class="fa fa-file-text-o"></i>
-              </button>
+                      data-id="${escapeHtml(row.id)}" title="View Complete Recharge Waterfall Log">L</button>
               <button type="button" class="btn-action-icon btn-act-ope btn-action-update-ope"
-                      data-id="${row.id}" data-ope="${escapeHtml(row.provider_reference || '')}"
-                      title="Update Operator Txn Ref ID">
-                <i class="fa fa-pencil"></i>
-              </button>
+                      data-id="${escapeHtml(row.id)}" data-ope="${escapeHtml(opeId)}"
+                      title="Update Operator Txn Ref ID">O</button>
             </div>
           </td>
         </tr>
@@ -201,6 +216,36 @@ module.exports = function createAdminRechargeReportPage({
    */
   function renderModalsHtml() {
     return `
+    <!-- Modal: Success Order (Manual Resolution) -->
+    <div class="modal fade" id="modalSuccessOrder" tabindex="-1" role="dialog" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered" role="document">
+        <div class="modal-content">
+          <div class="modal-header bg-success text-white">
+            <h5 class="modal-title font-weight-bold"><i class="fa fa-check-circle mr-1"></i> Mark Recharge as Success</h5>
+            <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">&times;</button>
+          </div>
+          <div class="modal-body">
+            <p class="text-dark font-weight-bold mb-2">Confirm manual completion of this pending recharge and credit user margin?</p>
+            <div class="form-group mb-2">
+              <label class="font-weight-bold small text-muted">Operator Txn / Ref ID</label>
+              <input type="text" id="successOrderOpeId" class="form-control" placeholder="e.g. MANUAL SUCCESS or Operator Ref No">
+            </div>
+            <div class="form-group mb-0">
+              <label class="font-weight-bold small text-muted">Remark (Optional)</label>
+              <input type="text" id="successOrderReason" class="form-control" placeholder="e.g. Verified &amp; Completed by Admin">
+              <input type="hidden" id="successOrderId">
+            </div>
+          </div>
+          <div class="modal-footer bg-light">
+            <button type="button" class="btn btn-secondary font-weight-bold" data-dismiss="modal">Cancel</button>
+            <button type="button" class="btn btn-success font-weight-bold" id="btnConfirmSuccessOrder">
+              <i class="fa fa-check mr-1"></i> Confirm Success
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- Modal: Fail Order -->
     <div class="modal fade" id="modalFailOrder" tabindex="-1" role="dialog" aria-hidden="true">
       <div class="modal-dialog modal-dialog-centered" role="document">
@@ -212,7 +257,7 @@ module.exports = function createAdminRechargeReportPage({
           <div class="modal-body">
             <p class="text-dark font-weight-bold mb-2">Are you sure you want to mark this successful recharge as FAILED?</p>
             <div class="alert alert-warning small py-2">
-              <i class="fa fa-info-circle mr-1"></i> <strong>Important:</strong> The recharge cost will be refunded back to the Buyer's prepaid wallet immediately, and any seller sales credit will be reversed.
+              <i class="fa fa-info-circle mr-1"></i> <strong>Important:</strong> The recharge cost will be refunded back to the Buyer's prepaid wallet immediately.
             </div>
             <div class="form-group">
               <label class="font-weight-bold small text-muted">Reason / Remark for Failure</label>
@@ -307,16 +352,55 @@ module.exports = function createAdminRechargeReportPage({
   /**
    * Helper to render client-side scripts with modal handlers and live polling
    */
-  function renderScriptsHtml({ isLive = false } = {}) {
+  function renderScriptsHtml({ isLive = false, includeCoreLibs = true, liveRefreshSeconds = 10 } = {}) {
+    const safeLiveSeconds = Math.max(2, Math.min(300, parseInt(liveRefreshSeconds, 10) || 10));
     return `
+    ${includeCoreLibs ? `
     <script src="/assets/js/jquery-3.5.1.min.js"></script>
     <script src="/assets/plugins/bootstrap/js/bootstrap.min.js"></script>
-    <script src="/auth-client.js"></script>
+    <script src="/auth-client.js"></script>` : ''}
 
     <script>
       let isModalOpen = false;
       $('.modal').on('show.bs.modal', function() { isModalOpen = true; });
       $('.modal').on('hidden.bs.modal', function() { isModalOpen = false; });
+
+      // 0. Mark Pending Order as Success (Manual)
+      $(document).on('click', '.btn-action-success', function() {
+        const orderId = $(this).data('id');
+        const refId = $(this).data('ref');
+        const currOpe = $(this).data('ope') || '';
+        $('#successOrderId').val(orderId);
+        $('#successOrderOpeId').val(currOpe || 'MANUAL SUCCESS');
+        $('#successOrderReason').val('Manually marked Success by Administrator (Ref: ' + refId + ')');
+        $('#modalSuccessOrder').modal('show');
+      });
+
+      $('#btnConfirmSuccessOrder').on('click', async function() {
+        const orderId = $('#successOrderId').val();
+        const opeId = $('#successOrderOpeId').val().trim();
+        const reason = $('#successOrderReason').val().trim();
+        const btn = $(this);
+        btn.prop('disabled', true).html('<i class="fa fa-spinner fa-spin mr-1"></i> Processing...');
+
+        try {
+          const res = await fetch('/api/admin/recharge-report/mark-success', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({ orderId, opeId, reason }),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || 'Failed to mark recharge as success.');
+          alert('✓ ' + data.message);
+          $('#modalSuccessOrder').modal('hide');
+          location.reload();
+        } catch (err) {
+          alert('Error: ' + err.message);
+        } finally {
+          btn.prop('disabled', false).html('<i class="fa fa-check mr-1"></i> Confirm Success');
+        }
+      });
 
       // 1. Fail Order
       $(document).on('click', '.btn-action-fail', function() {
@@ -410,9 +494,15 @@ module.exports = function createAdminRechargeReportPage({
         }
       });
 
-      // 4. View Recharge Log Waterfall
-      $(document).on('click', '.btn-action-log', async function() {
+      // 4. View Recharge Log Waterfall -> Open /admin/reports/recharge-log filtered to this recharge
+      $(document).on('click', '.btn-action-log', function() {
         const orderId = $(this).data('id');
+        if (!orderId) return;
+        window.location.href = '/admin/reports/recharge-log?rechargeId=' + encodeURIComponent(orderId);
+      });
+
+      // Legacy modal helper kept for backward compatibility
+      async function _openWaterfallModalLegacy(orderId) {
         $('#rechargeLogBody').html('<div class="text-center py-5"><i class="fa fa-spinner fa-spin fa-2x text-primary"></i><div class="mt-2 text-muted font-weight-bold">Loading full lifecycle transaction log...</div></div>');
         $('#modalRechargeLog').modal('show');
 
@@ -528,9 +618,9 @@ module.exports = function createAdminRechargeReportPage({
             '      <div class="small text-muted">Ref: ' + escapeHtml(l.idempotency_key || '-') + '</div>\n' +
             '    </div>\n' +
             '    <div class="col-md-3">\n' +
-            '      <div class="small text-muted font-weight-bold text-uppercase">Buyer &amp; Seller</div>\n' +
+            '      <div class="small text-muted font-weight-bold text-uppercase">Buyer Details</div>\n' +
             '      <div class="font-weight-bold text-primary small text-truncate">Buyer: ' + escapeHtml(l.buyer_name || l.buyer_username || '-') + '</div>\n' +
-            '      <div class="font-weight-bold text-info small text-truncate">Seller: ' + escapeHtml(l.seller_name || l.seller_username || 'Goyal Pay') + '</div>\n' +
+            '      <div class="small text-muted text-truncate">@' + escapeHtml(l.buyer_username || '-') + '</div>\n' +
             '    </div>\n' +
             '    <div class="col-md-2">\n' +
             '      <div class="small text-muted font-weight-bold text-uppercase">Status &amp; Time</div>\n' +
@@ -663,14 +753,15 @@ module.exports = function createAdminRechargeReportPage({
       }
 
       ${isLive ? `
-      // 10-Second Automatic Poller for Live Recharge Report
-      let countdownSec = 10;
+      // Configurable Automatic Poller for Live Recharge Report (reads Set Live Recharge from General Settings)
+      let refreshIntervalSec = ${safeLiveSeconds};
+      let countdownSec = refreshIntervalSec;
       const countdownEl = document.getElementById('autoRefreshCountdown');
       const pulseBadge = document.getElementById('livePulseBadge');
 
       async function refreshLiveTable() {
         if (isModalOpen) {
-          countdownSec = 10;
+          countdownSec = refreshIntervalSec;
           return;
         }
 
@@ -687,7 +778,11 @@ module.exports = function createAdminRechargeReportPage({
             const tbody = document.getElementById('rechargeTableBody');
             if (tbody) tbody.innerHTML = data.tableRows;
 
-            // Update KPI cards
+            const nextSec = parseInt(data.refreshSeconds, 10);
+            if (Number.isFinite(nextSec) && nextSec >= 2 && nextSec <= 300) {
+              refreshIntervalSec = nextSec;
+            }
+
             if (document.getElementById('kpiTotalCount')) document.getElementById('kpiTotalCount').innerHTML = data.totalCount + ' <small class="text-muted" style="font-size:13px;">(₹' + data.totalAmtFormatted + ')</small>';
             if (document.getElementById('kpiSuccessCount')) document.getElementById('kpiSuccessCount').innerHTML = data.successCount + ' <small class="text-muted" style="font-size:13px;">(₹' + data.successAmtFormatted + ')</small>';
             if (document.getElementById('kpiPendingCount')) document.getElementById('kpiPendingCount').textContent = data.pendingCount;
@@ -698,7 +793,7 @@ module.exports = function createAdminRechargeReportPage({
           console.warn('[Live Recharge Poll Error]', err);
         } finally {
           if (pulseBadge) setTimeout(() => pulseBadge.classList.remove('pulse-active'), 1200);
-          countdownSec = 10;
+          countdownSec = refreshIntervalSec;
         }
       }
 
@@ -713,7 +808,7 @@ module.exports = function createAdminRechargeReportPage({
       }, 1000);
 
       $('#btnManualRefresh').on('click', function() {
-        countdownSec = 10;
+        countdownSec = refreshIntervalSec;
         refreshLiveTable();
       });
       ` : ''}
@@ -722,39 +817,308 @@ module.exports = function createAdminRechargeReportPage({
   }
 
   /**
-   * Common CSS for reports
+   * Common CSS for reports (3D Frosted Ice-Blue & Navy Theme matching Admin Dashboard)
    */
   const COMMON_REPORT_CSS = `
+    :root {
+      --bg-canvas: radial-gradient(circle at 12% 10%, #f4f9ff 0%, #e4eff9 48%, #dce9f5 100%);
+      --card-surface: linear-gradient(155deg, rgba(255, 255, 255, 0.96) 0%, rgba(242, 248, 254, 0.94) 100%);
+      --card-shadow:
+        0 12px 26px -10px rgba(24, 58, 102, 0.16),
+        0 3px 8px -2px rgba(24, 58, 102, 0.08),
+        inset 0 1.5px 1px rgba(255, 255, 255, 0.98);
+      --ink-strong: #0f2942;
+      --ink-muted: #5b7087;
+    }
+    body {
+      background: var(--bg-canvas) fixed !important;
+      color: var(--ink-strong);
+      font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", Arial, sans-serif;
+    }
+    .rr-wrap { width: 100%; padding: 0; }
+    .rr-card-3d {
+      background: var(--card-surface);
+      border: 1px solid rgba(255, 255, 255, 0.95);
+      border-top: 2.5px solid #0284c7;
+      border-radius: 14px;
+      box-shadow: var(--card-shadow);
+      overflow: hidden;
+      margin-bottom: 8px;
+    }
+    .rr-card-head {
+      background: linear-gradient(180deg, rgba(246, 250, 255, 0.98) 0%, rgba(232, 242, 253, 0.92) 100%);
+      color: var(--ink-strong);
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.3px;
+      text-transform: uppercase;
+      padding: 6px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid #d8e5f3;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95);
+    }
+    .rr-card-head::before {
+      content: "";
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: linear-gradient(145deg, #38bdf8, #0284c7);
+      box-shadow: 0 0 0 3px rgba(14, 165, 233, 0.16);
+      margin-right: 7px;
+      flex-shrink: 0;
+    }
+    .rr-card-head span:first-child { margin-right: auto; }
+    .rr-filter-body { padding: 7px 11px 8px; }
+    .rr-grid-row1 {
+      display: grid;
+      grid-template-columns: 70px 126px 126px 125px 1.65fr 124px 136px;
+      gap: 6px;
+      align-items: start;
+    }
+    .rr-grid-row2 {
+      display: grid;
+      grid-template-columns: 140px 130px 1.7fr 100px 122px auto;
+      gap: 6px;
+      align-items: start;
+      margin-top: 4px;
+    }
+    @media (max-width: 1199px) {
+      .rr-grid-row1, .rr-grid-row2 { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+    }
+    .rr-field label {
+      font-size: 10.5px;
+      font-weight: 700;
+      color: #51657a;
+      margin-bottom: 2px;
+      display: block;
+      white-space: nowrap;
+    }
+    .rr-input, .rr-select {
+      width: 100%;
+      height: 27px;
+      padding: 2px 8px;
+      font-size: 11px;
+      font-weight: 600;
+      color: #0f2942;
+      background: linear-gradient(180deg, #ffffff 0%, #f4f9ff 100%);
+      border: 1px solid #d4e3f3;
+      border-radius: 8px;
+      box-shadow: inset 0 1px 2px rgba(24, 58, 102, 0.06), 0 1px 2px rgba(255, 255, 255, 0.9);
+      outline: none;
+    }
+    .rr-input:focus, .rr-select:focus {
+      border-color: #0ea5e9;
+      box-shadow: 0 0 0 2px rgba(14, 165, 233, 0.18);
+    }
+    .rr-child-chk {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 10px;
+      font-weight: 600;
+      color: #51657a;
+      margin-top: 2px;
+      cursor: pointer;
+    }
+    .rr-date-note {
+      font-size: 9.5px;
+      font-weight: 700;
+      color: #dc2626;
+      margin-top: 2px;
+    }
+    .rr-btn-col {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding-top: 15px;
+      white-space: nowrap;
+    }
+    .btn-3d-search {
+      height: 27px;
+      padding: 0 13px;
+      border: 1px solid rgba(5, 150, 105, 0.25);
+      border-radius: 9px;
+      background: linear-gradient(145deg, #34d399 0%, #059669 100%);
+      color: #ffffff;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 5px 12px -3px rgba(5, 150, 105, 0.36), inset 0 1px 1px rgba(255, 255, 255, 0.5);
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+    .btn-3d-search:hover { transform: translateY(-1px); color: #fff; box-shadow: 0 7px 14px -3px rgba(5, 150, 105, 0.42); }
+    .btn-3d-download {
+      height: 27px;
+      padding: 0 13px;
+      border: 1px solid rgba(2, 132, 199, 0.25);
+      border-radius: 9px;
+      background: linear-gradient(145deg, #38bdf8 0%, #0284c7 100%);
+      color: #ffffff !important;
+      font-size: 11.5px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      text-decoration: none !important;
+      box-shadow: 0 5px 12px -3px rgba(2, 132, 199, 0.36), inset 0 1px 1px rgba(255, 255, 255, 0.5);
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+    .btn-3d-download:hover { transform: translateY(-1px); color: #fff !important; box-shadow: 0 7px 14px -3px rgba(2, 132, 199, 0.42); }
+    .rr-pills-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 7px;
+      padding: 6px 10px;
+      background: linear-gradient(180deg, rgba(244, 249, 255, 0.8) 0%, rgba(236, 245, 254, 0.65) 100%);
+      border-bottom: 1px solid #d8e5f3;
+    }
+    @media (max-width: 767px) { .rr-pills-row { grid-template-columns: repeat(2, 1fr); } }
+    .rr-stat-pill {
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 800;
+      box-shadow:
+        0 6px 14px -6px rgba(24, 58, 102, 0.16),
+        inset 0 1.5px 1px rgba(255, 255, 255, 0.95);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .rr-pill-success {
+      background: linear-gradient(145deg, #f0fdf4 0%, #dcfce7 100%);
+      border: 1px solid #86efac;
+      color: #059669;
+    }
+    .rr-pill-pending {
+      background: linear-gradient(145deg, #fffaf0 0%, #fef3c7 100%);
+      border: 1px solid #fed18a;
+      color: #d97706;
+    }
+    .rr-pill-fail {
+      background: linear-gradient(145deg, #fff5f6 0%, #ffe4e6 100%);
+      border: 1px solid #fda4af;
+      color: #dc2626;
+    }
+    .rr-pill-refund {
+      background: linear-gradient(145deg, #f0f9ff 0%, #e0f2fe 100%);
+      border: 1px solid #9adcf9;
+      color: #0284c7;
+    }
+
+    .table-recharge { width: 100%; border-collapse: collapse; margin-bottom: 0; }
+    .table-recharge thead th {
+      background: #e9f1fa;
+      color: #51657a;
+      font-size: 9.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.3px;
+      vertical-align: middle;
+      white-space: nowrap;
+      padding: 6px 6px;
+      border-bottom: 1px solid #d8e5f3;
+      border-top: none;
+    }
+    .hdr-sup { color: #d97706; }
+    .hdr-cli { color: #0284c7; }
+    .table-recharge tbody td {
+      font-size: 10.5px;
+      vertical-align: middle;
+      padding: 4px 6px;
+      line-height: 1.25;
+      border-color: rgba(216, 229, 243, 0.85);
+      color: #0f2942;
+    }
+    .table-recharge tbody tr:hover { background: rgba(224, 242, 254, 0.38); }
+    .rid-val { font-weight: 800; color: #0f2942; font-size: 11px; }
+    .rehit-badge {
+      display: inline-block;
+      margin-top: 2px;
+      padding: 1px 6px;
+      border-radius: 5px;
+      background: linear-gradient(145deg, #38bdf8, #0284c7);
+      color: #fff;
+      font-size: 9.5px;
+      font-weight: 700;
+      box-shadow: 0 2px 6px rgba(2, 132, 199, 0.28);
+    }
+    .dt-cell { font-size: 10.5px; white-space: nowrap; color: #475569; }
+    .dt-dur { color: #5b7087; font-weight: 700; }
+    .usr-name { font-weight: 700; color: #0f2942; max-width: 140px; }
+    .usr-mob { font-size: 10.5px; color: #5b7087; font-weight: 600; }
+    .op-cell { font-weight: 700; color: #0f2942; white-space: nowrap; }
+    .cir-cell { font-size: 10.5px; color: #475569; max-width: 135px; }
+    .num-cell { font-weight: 800; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; color: #0f2942; }
+    .amt-cell { white-space: nowrap; }
+    .amt-main { font-weight: 800; font-size: 12px; color: #0f2942; }
+    .amt-sub { font-size: 10px; color: #5b7087; font-weight: 600; }
+    .st-pill { font-size: 10.5px; font-weight: 800; padding: 2px 8px; border-radius: 999px; display: inline-block; }
+    .st-success { color: #059669; background: #d1fae5; }
+    .st-pending { color: #b45309; background: #fef3c7; }
+    .st-failed { color: #dc2626; background: #ffe4e6; }
+    .st-refunded { color: #0284c7; background: #e0f2fe; }
+    .st-unknown { color: #475569; background: #e2e8f0; }
+    .api-cell { font-size: 11px; font-weight: 700; color: #0f2942; white-space: nowrap; }
+    .api-info-ico { color: #0284c7; margin-left: 3px; cursor: pointer; }
+    .ids-cell { font-size: 10px; max-width: 165px; }
+    .ids-cell > div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .id-opt { font-weight: 700; color: #0f2942; }
+    .id-sup { font-style: italic; font-weight: 600; color: #d97706; }
+    .id-cli { font-style: italic; font-weight: 600; color: #0284c7; }
+    .mode-cell { font-size: 11px; font-weight: 700; color: #475569; }
+    .act-cluster {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 3px;
+      max-width: 66px;
+      margin: 0 auto;
+    }
+    .btn-action-icon {
+      width: 22px;
+      height: 22px;
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 50%;
+      font-size: 9.5px;
+      font-weight: 800;
+      border: 1px solid rgba(255, 255, 255, 0.75);
+      color: #ffffff;
+      cursor: pointer;
+      box-shadow: 0 4px 8px -2px rgba(24, 58, 102, 0.22), inset 0 1px 1px rgba(255, 255, 255, 0.55);
+      transition: transform 0.14s ease, box-shadow 0.14s ease;
+    }
+    .btn-action-icon:hover:not(:disabled) { transform: translateY(-1px) scale(1.06); box-shadow: 0 6px 12px -2px rgba(24, 58, 102, 0.28); }
+    .btn-act-succ { background: linear-gradient(145deg, #34d399, #059669); }
+    .btn-act-succ:disabled { opacity: 0.35; cursor: not-allowed; }
+    .btn-act-fail { background: linear-gradient(145deg, #fb7185, #e11d48); }
+    .btn-act-fail:disabled { opacity: 0.35; cursor: not-allowed; }
+    .btn-act-dispute { background: linear-gradient(145deg, #38bdf8, #0284c7); }
+    .btn-act-cb { background: linear-gradient(145deg, #60a5fa, #2563eb); font-size: 8.5px; }
+    .btn-act-log { background: linear-gradient(145deg, #a78bfa, #7c3aed); }
+    .btn-act-ope { background: linear-gradient(145deg, #334155, #0f2942); }
     .page-title-box { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
-    .card-filter { border: 1px solid #e2e8f0; border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,0.03); margin-bottom: 12px; }
+    .card-filter { border: 1px solid rgba(255,255,255,0.95); border-radius: 13px; box-shadow: var(--card-shadow); margin-bottom: 12px; background: var(--card-surface); }
     .card-filter .card-body { padding: 10px 14px; }
     .filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(115px, 1fr)); gap: 8px; align-items: end; }
     .filter-grid .form-group { margin-bottom: 0; }
     .filter-grid label { font-size: 11px; font-weight: 700; color: #475569; margin-bottom: 2px; display: block; }
-    .filter-grid .form-control { height: 32px; font-size: 12px; border-radius: 5px; }
+    .filter-grid .form-control { height: 32px; font-size: 12px; border-radius: 6px; }
     .filter-btn-group { display: flex; gap: 6px; margin-top: 10px; justify-content: flex-end; }
-    .summary-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.02); }
+    .summary-card { background: var(--card-surface); border: 1px solid rgba(255,255,255,0.95); border-radius: 10px; padding: 8px 12px; box-shadow: var(--card-shadow); }
     .summary-card h6 { font-size: 10.5px; font-weight: 700; text-transform: uppercase; color: #64748b; margin-bottom: 3px; }
     .summary-card h4 { font-size: 18px; font-weight: 800; margin-bottom: 0; line-height: 1.1; }
-    .table-recharge { width: 100%; border-collapse: collapse; }
-    .table-recharge thead th { background: #1e293b; color: #fff; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.3px; vertical-align: middle; white-space: nowrap; padding: 7px 5px; border: none; }
-    .table-recharge td { font-size: 11px; vertical-align: middle; padding: 5px 4px; line-height: 1.25; }
     .btn-xs { padding: 3px 6px; font-size: 11px; border-radius: 4px; line-height: 1.2; }
     .badge-primary-light { background: #eff6ff; color: #3b82f6; }
     .modal-backdrop.show { opacity: 0.5; }
-    .btn-action-icon { width: 26px; height: 26px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 5px; font-size: 11px; transition: all 0.15s ease-in-out; cursor: pointer; border: 1px solid transparent; }
-    .btn-action-icon:hover { transform: translateY(-1px); box-shadow: 0 2px 4px rgba(0,0,0,0.15); }
-    .btn-act-fail { background: #fee2e2; border-color: #fca5a5; color: #dc2626; }
-    .btn-act-fail:hover:not(:disabled) { background: #dc2626; border-color: #dc2626; color: #ffffff; }
-    .btn-act-fail:disabled { opacity: 0.3; cursor: not-allowed; }
-    .btn-act-dispute { background: #fef3c7; border-color: #fde68a; color: #d97706; }
-    .btn-act-dispute:hover { background: #d97706; border-color: #d97706; color: #ffffff; }
-    .btn-act-cb { background: #cffafe; border-color: #a5f3fc; color: #0891b2; }
-    .btn-act-cb:hover { background: #0891b2; border-color: #0891b2; color: #ffffff; }
-    .btn-act-log { background: #f3e8ff; border-color: #e9d5ff; color: #7e22ce; }
-    .btn-act-log:hover { background: #7e22ce; border-color: #7e22ce; color: #ffffff; }
-    .btn-act-ope { background: #dbeafe; border-color: #bfdbfe; color: #1d4ed8; }
-    .btn-act-ope:hover { background: #1d4ed8; border-color: #1d4ed8; color: #ffffff; }
     @keyframes livePulseAnim {
       0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
       70% { transform: scale(1.05); box-shadow: 0 0 0 8px rgba(16, 185, 129, 0); }
@@ -770,23 +1134,42 @@ module.exports = function createAdminRechargeReportPage({
     const today = getTodayString();
 
     const filters = {
-      limit: ['20', '50', '100', '500'].includes(searchParams.get('limit')) ? searchParams.get('limit') : '20',
-      fromDate: String(searchParams.get('fromDate') || today).trim(),
-      toDate: String(searchParams.get('toDate') || today).trim(),
-      clientId: String(searchParams.get('clientId') || '').trim(),
+      limit: ['10', '20', '25', '50', '100', '500'].includes(searchParams.get('limit')) ? searchParams.get('limit') : '10',
+      fromDate: searchParams.has('fromDate') ? String(searchParams.get('fromDate') || '').trim() : today,
+      toDate: searchParams.has('toDate') ? String(searchParams.get('toDate') || '').trim() : today,
+      apiName: String(searchParams.get('apiName') || '').trim(),
+      userSearch: String(searchParams.get('userSearch') || '').trim(),
+      includeChild: searchParams.get('includeChild') === '1' ? '1' : '',
+      serviceType: String(searchParams.get('serviceType') || '').trim(),
       operatorId: String(searchParams.get('operatorId') || '').trim(),
       circle: String(searchParams.get('circle') || '').trim(),
       status: String(searchParams.get('status') || '').trim().toLowerCase(),
-      mobile: String(searchParams.get('mobile') || '').trim().replace(/\D/g, ''),
+      searchTerm: String(searchParams.get('searchTerm') || searchParams.get('clientId') || searchParams.get('mobile') || '').trim(),
       amount: String(searchParams.get('amount') || '').trim(),
+      mode: String(searchParams.get('mode') || '').trim(),
     };
 
-    // Fetch operators list for filter dropdown
     const operatorsRes = await db.query(
       "SELECT id, operator_name, service_type, operator_code FROM operator_definitions WHERE deleted_at IS NULL ORDER BY operator_name ASC",
     );
 
-    // Build SQL query conditions
+    let usersList = [];
+    try {
+      const usersRes = await db.query(
+        "SELECT id, name, username, business_name, email FROM users WHERE role = 'user' AND deleted_at IS NULL ORDER BY name ASC LIMIT 500",
+      );
+      usersList = (usersRes && Array.isArray(usersRes.rows)) ? usersRes.rows.filter((u) => u.username || u.name || u.business_name) : [];
+    } catch (_) {
+      usersList = [];
+    }
+
+    const serviceTypes = ['Mobile Recharge', 'DTH', 'Postpaid', 'Electricity', 'Gas', 'Water', 'Broadband', 'Insurance', 'FASTag', 'Other'];
+    for (const op of (operatorsRes.rows || [])) {
+      if (op.service_type && !serviceTypes.includes(op.service_type)) {
+        serviceTypes.push(op.service_type);
+      }
+    }
+
     const conditions = [];
     const values = [];
     const add = (val) => { values.push(val); return `$${values.length}`; };
@@ -797,8 +1180,31 @@ module.exports = function createAdminRechargeReportPage({
     if (filters.toDate) {
       conditions.push(`r.created_at < (((${add(filters.toDate)}::date + 1)::timestamp) AT TIME ZONE 'Asia/Kolkata')`);
     }
-    if (filters.clientId) {
-      conditions.push(`(r.idempotency_key ILIKE ${add(`%${filters.clientId}%`)} OR r.id::text ILIKE ${add(`%${filters.clientId}%`)})`);
+    if (filters.apiName && filters.apiName !== 'ALL') {
+      conditions.push(`COALESCE(r.response_payload->>'api_name', r.response_payload->'routing_attempts'->0->>'seller_api_name', 'Admin API') ILIKE ${add(`%${filters.apiName}%`)}`);
+    }
+    if (filters.userSearch) {
+      const term = add(`%${filters.userSearch}%`);
+      if (filters.includeChild === '1') {
+        conditions.push(`(
+          u_buyer.business_name ILIKE ${term} OR u_buyer.name ILIKE ${term} OR u_buyer.username ILIKE ${term}
+          OR u_buyer.email ILIKE ${term} OR u_buyer.id::text ILIKE ${term}
+          OR u_buyer.parent_user_id IN (
+            SELECT pu.id FROM users pu WHERE pu.business_name ILIKE ${term} OR pu.name ILIKE ${term} OR pu.username ILIKE ${term} OR pu.email ILIKE ${term} OR pu.id::text ILIKE ${term}
+          )
+        )`);
+      } else {
+        conditions.push(`(u_buyer.business_name ILIKE ${term} OR u_buyer.name ILIKE ${term} OR u_buyer.username ILIKE ${term} OR u_buyer.email ILIKE ${term} OR u_buyer.id::text ILIKE ${term})`);
+      }
+    }
+    if (filters.serviceType) {
+      conditions.push(`r.operator_id IN (SELECT id FROM operator_definitions WHERE service_type = ${add(filters.serviceType)})`);
+    }
+    if (filters.operatorId && UUID_REGEX.test(filters.operatorId)) {
+      conditions.push(`r.operator_id = ${add(filters.operatorId)}`);
+    }
+    if (filters.circle && filters.circle !== 'All' && CIRCLES.includes(filters.circle)) {
+      conditions.push(`r.circle_name = ${add(filters.circle)}`);
     }
     if (filters.status && ['successful', 'pending', 'failed', 'refunded'].includes(filters.status)) {
       if (filters.status === 'pending') {
@@ -807,35 +1213,32 @@ module.exports = function createAdminRechargeReportPage({
         conditions.push(`r.status = ${add(filters.status)}`);
       }
     }
-    if (filters.operatorId && UUID_REGEX.test(filters.operatorId)) {
-      conditions.push(`r.operator_id = ${add(filters.operatorId)}`);
-    }
-    if (filters.circle && filters.circle !== 'All' && CIRCLES.includes(filters.circle)) {
-      conditions.push(`r.circle_name = ${add(filters.circle)}`);
-    }
-    if (filters.mobile) {
-      conditions.push(`(r.mobile_number LIKE ${add(`%${filters.mobile}%`)} OR r.provider_reference LIKE ${add(`%${filters.mobile}%`)})`);
+    if (filters.searchTerm) {
+      const st = add(`%${filters.searchTerm}%`);
+      conditions.push(`(r.mobile_number ILIKE ${st} OR r.provider_reference ILIKE ${st} OR r.idempotency_key ILIKE ${st} OR r.id::text ILIKE ${st} OR r.response_payload->>'supplierTxnId' ILIKE ${st})`);
     }
     if (filters.amount && !isNaN(Number(filters.amount))) {
       const amtMinor = BigInt(Math.round(Number(filters.amount) * 100));
       conditions.push(`r.amount_minor = ${add(amtMinor)}`);
+    }
+    if (filters.mode) {
+      conditions.push(`UPPER(COALESCE(r.response_payload->>'mode', r.response_payload->'inbound_request'->>'mode', 'API')) = UPPER(${add(filters.mode)})`);
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
     const limitClause = searchParams.get('download') === 'csv' ? 'LIMIT 2000' : `LIMIT ${Number(filters.limit)}`;
 
     const query = `
-      SELECT r.id, r.user_id, r.seller_user_id, r.mobile_number, r.mobile_ciphertext,
+      SELECT r.id, r.user_id, r.mobile_number, r.mobile_ciphertext,
              r.operator_name, r.operator_code, r.circle_name, r.amount_minor, r.margin_minor,
-             r.cost_minor, r.seller_margin_minor, r.buyer_margin_percent, r.seller_margin_percent,
+             r.cost_minor, r.buyer_margin_percent,
              r.status, r.idempotency_key, r.provider_reference,
              r.response_payload, r.with_gst, r.dispute_status, r.dispute_reason, r.dispute_resolution_note,
+             r.request_received_at, r.response_at, r.duration_ms,
              r.created_at, r.updated_at,
-             u_buyer.username AS buyer_username, u_buyer.name AS buyer_name,
-             u_seller.username AS seller_username, u_seller.name AS seller_name
+             u_buyer.username AS buyer_username, u_buyer.name AS buyer_name, u_buyer.business_name AS buyer_business_name
       FROM recharge_orders r
       LEFT JOIN users u_buyer ON u_buyer.id = r.user_id
-      LEFT JOIN users u_seller ON u_seller.id = r.seller_user_id
       ${whereClause}
       ORDER BY r.created_at DESC
       ${limitClause}
@@ -843,685 +1246,675 @@ module.exports = function createAdminRechargeReportPage({
 
     const result = await db.query(query, values);
 
-    // CSV Download
     if (searchParams.get('download') === 'csv') {
       return streamCsv(result.rows, response, 'recharge-report');
     }
 
-    // KPI Counters
     let successCount = 0;
     let pendingCount = 0;
     let failedCount = 0;
-    let totalAmtMinor = 0n;
+    let refundedCount = 0;
     let successAmtMinor = 0n;
+    let pendingAmtMinor = 0n;
+    let failedAmtMinor = 0n;
+    let refundedAmtMinor = 0n;
 
     for (const row of result.rows) {
       const amtMinor = BigInt(row.amount_minor || '0');
-      totalAmtMinor += amtMinor;
       if (row.status === 'successful') {
         successCount++;
         successAmtMinor += amtMinor;
       } else if (row.status === 'pending' || row.status === 'processing') {
         pendingCount++;
+        pendingAmtMinor += amtMinor;
       } else if (row.status === 'failed') {
         failedCount++;
+        failedAmtMinor += amtMinor;
+      } else if (row.status === 'refunded') {
+        refundedCount++;
+        refundedAmtMinor += amtMinor;
       }
     }
 
+    const fmtPlain = (minor) => (Number(minor) / 100).toFixed(2);
     const tableRows = renderTableRows(result.rows);
     const downloadParams = new URLSearchParams(searchParams);
     downloadParams.set('download', 'csv');
     const downloadUrl = `/admin/reports/recharge-report?${downloadParams.toString()}`;
-    const navigation = renderAdminNavigation('/admin/reports/recharge-report');
 
-    const html = `<!DOCTYPE html>
-<html lang="en" dir="ltr">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Recharge Report - Exchange Admin</title>
-  <link rel="stylesheet" href="/assets/plugins/bootstrap/css/bootstrap.css">
-  <link rel="stylesheet" href="/assets/css/style.css">
-  <link rel="stylesheet" href="/assets/css/dark.css">
-  <link rel="stylesheet" href="/assets/css/skins.css">
-  <link rel="stylesheet" href="/assets/css/icons.css">
-  <style>${COMMON_REPORT_CSS}</style>
-</head>
-<body>
-  <div class="page">
-    <div class="page-main">
-      ${navigation}
-      
-      <main class="main-content">
-        <div class="container-fluid px-3 py-3">
+    const userDatalistOptions = usersList.map((u) => {
+      const displayVal = u.username || u.business_name || u.name || u.id;
+      const labelTxt = `${u.business_name || u.name || 'User'} (${u.username || ''})`;
+      return `<option value="${escapeHtml(displayVal)}">${escapeHtml(labelTxt)}</option>`;
+    }).join('');
 
-          <!-- Header -->
-          <div class="page-title-box">
-            <div>
-              <h4 class="font-weight-bold text-dark mb-1">
-                <i class="fa fa-list-alt text-primary mr-2"></i> Recharge Report
-              </h4>
-              <p class="text-muted small mb-0">Master live recharge transaction audit log, routing waterfall and operator controls.</p>
-            </div>
-            <div class="d-flex" style="gap: 8px;">
-              <a href="${downloadUrl}" class="btn btn-sm btn-success font-weight-bold shadow-sm" id="btnDownload">
-                <i class="fa fa-download mr-1"></i> Download CSV
-              </a>
-              <button class="btn btn-sm btn-outline-primary" onclick="location.reload()">
-                <i class="fa fa-refresh mr-1"></i> Refresh
-              </button>
-            </div>
-          </div>
+    const bodyHtml = `
+        <div class="rr-wrap">
 
-          <!-- Summary Stats -->
-          <div class="row mb-3">
-            <div class="col-6 col-md-3 mb-2">
-              <div class="summary-card border-left border-primary" style="border-left-width: 4px !important;">
-                <h6>Total Transactions</h6>
-                <h4 class="text-primary">${result.rowCount} <small class="text-muted" style="font-size:13px;">(₹${(Number(totalAmtMinor)/100).toFixed(2)})</small></h4>
-              </div>
+          <!-- 3D Filters Card -->
+          <section class="rr-card-3d" aria-label="Filters">
+            <div class="rr-card-head">
+              <span>Filters</span>
             </div>
-            <div class="col-6 col-md-3 mb-2">
-              <div class="summary-card border-left border-success" style="border-left-width: 4px !important;">
-                <h6>Successful Volume</h6>
-                <h4 class="text-success">${successCount} <small class="text-muted" style="font-size:13px;">(₹${(Number(successAmtMinor)/100).toFixed(2)})</small></h4>
-              </div>
-            </div>
-            <div class="col-6 col-md-3 mb-2">
-              <div class="summary-card border-left border-warning" style="border-left-width: 4px !important;">
-                <h6>Pending Orders</h6>
-                <h4 class="text-warning">${pendingCount}</h4>
-              </div>
-            </div>
-            <div class="col-6 col-md-3 mb-2">
-              <div class="summary-card border-left border-danger" style="border-left-width: 4px !important;">
-                <h6>Failed Orders</h6>
-                <h4 class="text-danger">${failedCount}</h4>
-              </div>
-            </div>
-          </div>
-
-          <!-- Filter Form -->
-          <div class="card card-filter">
-            <div class="card-body">
+            <div class="rr-filter-body">
               <form method="GET" action="/admin/reports/recharge-report" id="filterForm">
-                <div class="filter-grid">
-                  <div class="form-group">
-                    <label>Top Entries</label>
-                    <select name="limit" class="form-control">
-                      <option value="20" ${filters.limit === '20' ? 'selected' : ''}>Top 20</option>
-                      <option value="50" ${filters.limit === '50' ? 'selected' : ''}>Top 50</option>
-                      <option value="100" ${filters.limit === '100' ? 'selected' : ''}>Top 100</option>
-                      <option value="500" ${filters.limit === '500' ? 'selected' : ''}>Top 500</option>
+                <div class="rr-grid-row1">
+                  <div class="rr-field">
+                    <label for="fLimit">Show</label>
+                    <select id="fLimit" name="limit" class="rr-select">
+                      <option value="10" ${filters.limit === '10' ? 'selected' : ''}>10</option>
+                      <option value="20" ${filters.limit === '20' ? 'selected' : ''}>20</option>
+                      <option value="25" ${filters.limit === '25' ? 'selected' : ''}>25</option>
+                      <option value="50" ${filters.limit === '50' ? 'selected' : ''}>50</option>
+                      <option value="100" ${filters.limit === '100' ? 'selected' : ''}>100</option>
+                      <option value="500" ${filters.limit === '500' ? 'selected' : ''}>500</option>
                     </select>
                   </div>
-                  <div class="form-group">
-                    <label>From Date</label>
-                    <input type="date" name="fromDate" class="form-control" value="${escapeHtml(filters.fromDate)}">
+                  <div class="rr-field">
+                    <label for="fFromDate">From Date</label>
+                    <input id="fFromDate" type="date" name="fromDate" class="rr-input" value="${escapeHtml(filters.fromDate)}">
                   </div>
-                  <div class="form-group">
-                    <label>To Date</label>
-                    <input type="date" name="toDate" class="form-control" value="${escapeHtml(filters.toDate)}">
+                  <div class="rr-field">
+                    <label for="fToDate">To Date</label>
+                    <input id="fToDate" type="date" name="toDate" class="rr-input" value="${escapeHtml(filters.toDate)}">
                   </div>
-                  <div class="form-group">
-                    <label>Client ID / Ref</label>
-                    <input type="text" name="clientId" class="form-control" value="${escapeHtml(filters.clientId)}" placeholder="Ref ID / UUID">
-                  </div>
-                  <div class="form-group">
-                    <label>Operator</label>
-                    <select name="operatorId" class="form-control">
-                      <option value="">All Operators</option>
-                      ${operatorsRes.rows.map(o => `<option value="${o.id}" ${filters.operatorId === o.id ? 'selected' : ''}>${escapeHtml(o.operator_name)}</option>`).join('')}
+                  <div class="rr-field">
+                    <label for="fApiName">API</label>
+                    <select id="fApiName" name="apiName" class="rr-select">
+                      <option value="">ALL APIS</option>
+                      <option value="Admin API" ${filters.apiName === 'Admin API' ? 'selected' : ''}>Admin API</option>
+                      <option value="Admin Recharge API" ${filters.apiName === 'Admin Recharge API' ? 'selected' : ''}>Admin Recharge API</option>
                     </select>
                   </div>
-                  <div class="form-group">
-                    <label>Circle</label>
-                    <select name="circle" class="form-control">
-                      ${CIRCLES.map(c => `<option value="${c}" ${filters.circle === c ? 'selected' : ''}>${c}</option>`).join('')}
+                  <div class="rr-field">
+                    <label for="fUserSearch">User / Client</label>
+                    <input id="fUserSearch" type="text" name="userSearch" list="userClientList" class="rr-input"
+                           value="${escapeHtml(filters.userSearch)}" placeholder="Search user by firm name, mobile, email, id.">
+                    <datalist id="userClientList">${userDatalistOptions}</datalist>
+                    <label class="rr-child-chk">
+                      <input type="checkbox" name="includeChild" value="1" ${filters.includeChild === '1' ? 'checked' : ''}>
+                      <span>Tick to see child transactions also.</span>
+                    </label>
+                  </div>
+                  <div class="rr-field">
+                    <label for="fServiceType">Service Type</label>
+                    <select id="fServiceType" name="serviceType" class="rr-select">
+                      <option value="">All Services</option>
+                      ${serviceTypes.map((st) => `<option value="${escapeHtml(st)}" ${filters.serviceType === st ? 'selected' : ''}>${escapeHtml(st)}</option>`).join('')}
                     </select>
                   </div>
-                  <div class="form-group">
-                    <label>Status</label>
-                    <select name="status" class="form-control">
-                      <option value="">All Status</option>
-                      <option value="successful" ${filters.status === 'successful' ? 'selected' : ''}>Successful</option>
+                  <div class="rr-field">
+                    <label for="fOperator">Operator</label>
+                    <select id="fOperator" name="operatorId" class="rr-select">
+                      <option value="">Select Operator</option>
+                      ${(operatorsRes.rows || []).map((o) => `<option value="${escapeHtml(o.id)}" ${filters.operatorId === o.id ? 'selected' : ''}>${escapeHtml(o.operator_name)}</option>`).join('')}
+                    </select>
+                  </div>
+                </div>
+
+                <div class="rr-grid-row2">
+                  <div class="rr-field">
+                    <label for="fCircle">Circle</label>
+                    <select id="fCircle" name="circle" class="rr-select">
+                      <option value="">Select Circle</option>
+                      ${CIRCLES.map((c) => `<option value="${escapeHtml(c)}" ${filters.circle === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
+                    </select>
+                  </div>
+                  <div class="rr-field">
+                    <label for="fStatus">Status</label>
+                    <select id="fStatus" name="status" class="rr-select">
+                      <option value="">Select Status</option>
+                      <option value="successful" ${filters.status === 'successful' ? 'selected' : ''}>Success</option>
                       <option value="pending" ${filters.status === 'pending' ? 'selected' : ''}>Pending</option>
-                      <option value="failed" ${filters.status === 'failed' ? 'selected' : ''}>Failed</option>
+                      <option value="failed" ${filters.status === 'failed' ? 'selected' : ''}>Failure</option>
                       <option value="refunded" ${filters.status === 'refunded' ? 'selected' : ''}>Refunded</option>
                     </select>
                   </div>
-                  <div class="form-group">
-                    <label>Mobile Number</label>
-                    <input type="text" name="mobile" class="form-control" value="${escapeHtml(filters.mobile)}" placeholder="10-digit number" maxlength="15">
+                  <div class="rr-field">
+                    <label for="fSearchTerm">Number / Ref No / Operator ID / Client ID</label>
+                    <input id="fSearchTerm" type="text" name="searchTerm" class="rr-input"
+                           value="${escapeHtml(filters.searchTerm)}" placeholder="Enter mobile number, supplier ref, opt ID or client ID">
+                    <div class="rr-date-note">NOTE : Please confirm dates before searching.</div>
                   </div>
-                  <div class="form-group">
-                    <label>Amount (₹)</label>
-                    <input type="number" name="amount" class="form-control" value="${escapeHtml(filters.amount)}" placeholder="e.g. 299" step="any">
+                  <div class="rr-field">
+                    <label for="fAmount">Amount</label>
+                    <input id="fAmount" type="number" name="amount" class="rr-input" value="${escapeHtml(filters.amount)}" placeholder="Amount" step="any">
                   </div>
-                </div>
-
-                <div class="filter-btn-group">
-                  <a href="/admin/reports/recharge-report" class="btn btn-sm btn-outline-secondary">
-                    <i class="fa fa-refresh mr-1"></i> Reset
-                  </a>
-                  <button type="submit" class="btn btn-sm btn-primary font-weight-bold px-4">
-                    <i class="fa fa-search mr-1"></i> Search Orders
-                  </button>
+                  <div class="rr-field">
+                    <label for="fMode">Mode</label>
+                    <select id="fMode" name="mode" class="rr-select">
+                      <option value="">Select Mode</option>
+                      <option value="API" ${filters.mode.toUpperCase() === 'API' ? 'selected' : ''}>API</option>
+                      <option value="WEB" ${filters.mode.toUpperCase() === 'WEB' ? 'selected' : ''}>Web</option>
+                      <option value="APP" ${filters.mode.toUpperCase() === 'APP' ? 'selected' : ''}>App</option>
+                    </select>
+                  </div>
+                  <div class="rr-btn-col">
+                    <button type="submit" class="btn-3d-search">Search</button>
+                    <a href="${downloadUrl}" class="btn-3d-download" id="btnDownload">Download</a>
+                  </div>
                 </div>
               </form>
             </div>
-          </div>
+          </section>
 
-          <!-- Main Table Card -->
-          <div class="card shadow-sm border-0">
-            <div class="card-body p-0">
-              <div class="table-responsive">
-                <table class="table table-bordered table-hover table-striped table-recharge mb-0">
-                  <thead>
-                    <tr>
-                      <th style="width: 28px;" class="text-center">#</th>
-                      <th style="width: 90px;">Recharge ID</th>
-                      <th style="width: 105px;">Date Time (Sec)</th>
-                      <th style="width: 95px;">Buyer Name</th>
-                      <th style="width: 95px;">Seller Name</th>
-                      <th style="width: 105px;">Operator &amp; Circle</th>
-                      <th style="width: 90px;">Mobile No.</th>
-                      <th style="width: 70px;" class="text-right">Amount</th>
-                      <th style="width: 75px;" class="text-center">Status</th>
-                      <th style="width: 85px;">Ope ID</th>
-                      <th style="width: 110px;">Supplier / Ref ID</th>
-                      <th class="text-center" style="width: 150px;">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody id="rechargeTableBody">
-                    ${tableRows}
-                  </tbody>
-                </table>
-              </div>
+          <!-- 3D List of Transactions Card -->
+          <section class="rr-card-3d" aria-label="List of Transactions">
+            <div class="rr-card-head">
+              <span>List of Transactions</span>
+              <span style="font-size:11px;font-weight:600;opacity:0.9;">Showing ${result.rows.length} record(s)</span>
             </div>
-          </div>
+
+            <!-- 4 Status Summary Pills -->
+            <div class="rr-pills-row">
+              <div class="rr-stat-pill rr-pill-success">Success : ${fmtPlain(successAmtMinor)} (${successCount})</div>
+              <div class="rr-stat-pill rr-pill-pending">Pending : ${fmtPlain(pendingAmtMinor)} (${pendingCount})</div>
+              <div class="rr-stat-pill rr-pill-fail">Failure : ${fmtPlain(failedAmtMinor)} (${failedCount})</div>
+              <div class="rr-stat-pill rr-pill-refund">Refunded : ${fmtPlain(refundedAmtMinor)} (${refundedCount})</div>
+            </div>
+
+            <div class="table-responsive">
+              <table class="table table-hover table-recharge">
+                <thead>
+                  ${renderTableHeaderHtml()}
+                </thead>
+                <tbody id="rechargeTableBody">
+                  ${tableRows}
+                </tbody>
+              </table>
+            </div>
+          </section>
 
         </div>
-      </main>
-    </div>
-  </div>
+        ${renderModalsHtml()}
+    `;
 
-  ${renderModalsHtml()}
-  ${renderScriptsHtml({ isLive: false })}
-</body>
-</html>`;
+    const html = renderAdminShellPage({
+      title: 'Recharge Report - Admin Panel',
+      activePath: '/admin/reports/recharge-report',
+      adminName: admin?.name || admin?.username || 'Admin',
+      extraCss: COMMON_REPORT_CSS,
+      bodyHtml,
+      extraScripts: renderScriptsHtml({ isLive: false, includeCoreLibs: false }),
+    });
 
     response.writeHead(200, {
       'content-type': 'text/html; charset=utf-8',
       'cache-control': 'no-store',
       'x-content-type-options': 'nosniff',
     });
-    response.end(await addPanelChrome(html, { role: 'admin', currentPath: '/admin/reports/recharge-report' }));
+    response.end(html);
   }
 
   /**
-   * 2. GET /admin/reports/pending-recharge - Pending Recharge Report Page
-   * "same to same as recharge report open hoga with all filter but usme filter me status by default pending set hoga aur niche table me only jo recharge pending hai bas wahi show hoga"
+   * 2. GET /admin/reports/pending-recharge - Full-Screen Standalone Pending Recharge Table
+   * Opens in a new tab with zero menu/chrome: compact filter bar + Keep Same Recharge + Stop Auto Refresh + full-width table.
    */
-  async function sendAdminPendingRechargeReportPage(admin, response, searchParams) {
-    const today = getTodayString();
-
+  function parsePendingReportFilters(searchParams) {
     const statusParam = searchParams.get('status');
     const effectiveStatus = statusParam !== null ? String(statusParam).trim().toLowerCase() : 'pending';
-
-    const filters = {
-      limit: ['20', '50', '100', '500'].includes(searchParams.get('limit')) ? searchParams.get('limit') : '20',
-      fromDate: searchParams.has('fromDate') ? String(searchParams.get('fromDate')).trim() : '',
-      toDate: searchParams.has('toDate') ? String(searchParams.get('toDate')).trim() : '',
-      clientId: String(searchParams.get('clientId') || '').trim(),
+    return {
+      apiName: String(searchParams.get('apiName') || '').trim(),
+      userSearch: String(searchParams.get('userSearch') || '').trim(),
       operatorId: String(searchParams.get('operatorId') || '').trim(),
       circle: String(searchParams.get('circle') || '').trim(),
       status: effectiveStatus,
-      mobile: String(searchParams.get('mobile') || '').trim().replace(/\D/g, ''),
       amount: String(searchParams.get('amount') || '').trim(),
+      keepSame: searchParams.get('keepSame') === '1',
     };
+  }
 
-    // Fetch operators list for filter dropdown
-    const operatorsRes = await db.query(
-      "SELECT id, operator_name, service_type, operator_code FROM operator_definitions WHERE deleted_at IS NULL ORDER BY operator_name ASC",
-    );
-
-    // Build SQL query conditions
+  async function queryPendingReportOrders(filters, seenIds = []) {
     const conditions = [];
     const values = [];
     const add = (val) => { values.push(val); return `$${values.length}`; };
 
-    if (filters.fromDate) {
-      conditions.push(`r.created_at >= (${add(filters.fromDate)}::date::timestamp AT TIME ZONE 'Asia/Kolkata')`);
+    if (filters.apiName) {
+      conditions.push(`COALESCE(r.response_payload->>'api_name', r.response_payload->>'apiName', 'Admin API') ILIKE ${add(`%${filters.apiName}%`)}`);
     }
-    if (filters.toDate) {
-      conditions.push(`r.created_at < (((${add(filters.toDate)}::date + 1)::timestamp) AT TIME ZONE 'Asia/Kolkata')`);
+    if (filters.userSearch) {
+      const pUser = add(`%${filters.userSearch}%`);
+      conditions.push(`(
+        u_buyer.username ILIKE ${pUser}
+        OR u_buyer.name ILIKE ${pUser}
+        OR u_buyer.business_name ILIKE ${pUser}
+        OR u_buyer.email ILIKE ${pUser}
+        OR u_buyer.mobile_number ILIKE ${pUser}
+        OR r.user_id::text ILIKE ${pUser}
+      )`);
     }
-    if (filters.clientId) {
-      conditions.push(`(r.idempotency_key ILIKE ${add(`%${filters.clientId}%`)} OR r.id::text ILIKE ${add(`%${filters.clientId}%`)})`);
+    if (filters.operatorId && UUID_REGEX.test(filters.operatorId)) {
+      conditions.push(`r.operator_id = ${add(filters.operatorId)}`);
     }
-
+    if (filters.circle && filters.circle !== 'All' && CIRCLES.includes(filters.circle)) {
+      conditions.push(`r.circle_name = ${add(filters.circle)}`);
+    }
     if (filters.status && ['successful', 'pending', 'failed', 'refunded'].includes(filters.status)) {
       if (filters.status === 'pending') {
         conditions.push(`LOWER(r.status) IN ('pending', 'processing', 'in_process')`);
       } else {
         conditions.push(`LOWER(r.status) = ${add(filters.status)}`);
       }
-    } else if (!statusParam) {
-      // Default to pending
-      conditions.push(`LOWER(r.status) IN ('pending', 'processing', 'in_process')`);
-    }
-
-    if (filters.operatorId && UUID_REGEX.test(filters.operatorId)) {
-      conditions.push(`r.operator_id = ${add(filters.operatorId)}`);
-    }
-    if (filters.circle && filters.circle !== 'All' && CIRCLES.includes(filters.circle)) {
-      conditions.push(`r.circle_name = ${add(filters.circle)}`);
-    }
-    if (filters.mobile) {
-      conditions.push(`(r.mobile_number LIKE ${add(`%${filters.mobile}%`)} OR r.provider_reference LIKE ${add(`%${filters.mobile}%`)})`);
     }
     if (filters.amount && !isNaN(Number(filters.amount))) {
       const amtMinor = BigInt(Math.round(Number(filters.amount) * 100));
       conditions.push(`r.amount_minor = ${add(amtMinor)}`);
     }
 
-    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-    const limitClause = searchParams.get('download') === 'csv' ? 'LIMIT 2000' : `LIMIT ${Number(filters.limit)}`;
+    const validSeenIds = Array.isArray(seenIds)
+      ? seenIds.filter((id) => UUID_REGEX.test(String(id || '').trim())).slice(0, 200)
+      : [];
+
+    let whereClause = conditions.length > 0 ? `WHERE (${conditions.join(' AND ')})` : '';
+    if (filters.keepSame && validSeenIds.length > 0) {
+      const seenParam = add(validSeenIds);
+      whereClause = conditions.length > 0
+        ? `WHERE ((${conditions.join(' AND ')}) OR r.id::text = ANY(${seenParam}::text[]))`
+        : '';
+    }
 
     const query = `
-      SELECT r.id, r.user_id, r.seller_user_id, r.mobile_number, r.mobile_ciphertext,
+      SELECT r.id, r.user_id, r.mobile_number, r.mobile_ciphertext,
              r.operator_name, r.operator_code, r.circle_name, r.amount_minor, r.margin_minor,
-             r.cost_minor, r.seller_margin_minor, r.buyer_margin_percent, r.seller_margin_percent,
+             r.cost_minor, r.buyer_margin_percent,
              r.status, r.idempotency_key, r.provider_reference,
-             r.response_payload, r.with_gst, r.dispute_status, r.dispute_reason, r.dispute_resolution_note,
+             r.response_payload, r.with_gst,
+             r.request_received_at, r.response_at, r.duration_ms,
              r.created_at, r.updated_at,
-             u_buyer.username AS buyer_username, u_buyer.name AS buyer_name,
-             u_seller.username AS seller_username, u_seller.name AS seller_name
+             u_buyer.username AS buyer_username, u_buyer.name AS buyer_name, u_buyer.business_name AS buyer_business_name
       FROM recharge_orders r
       LEFT JOIN users u_buyer ON u_buyer.id = r.user_id
-      LEFT JOIN users u_seller ON u_seller.id = r.seller_user_id
       ${whereClause}
       ORDER BY r.created_at DESC
-      ${limitClause}
+      LIMIT 150
     `;
-
-    const result = await db.query(query, values);
-
-    // CSV Download
-    if (searchParams.get('download') === 'csv') {
-      return streamCsv(result.rows, response, 'pending-recharge-report');
-    }
-
-    // KPI Counters
-    let pendingCount = 0;
-    let totalAmtMinor = 0n;
-
-    for (const row of result.rows) {
-      const amtMinor = BigInt(row.amount_minor || '0');
-      totalAmtMinor += amtMinor;
-      if (row.status === 'pending' || row.status === 'processing') {
-        pendingCount++;
-      }
-    }
-
-    const tableRows = renderTableRows(result.rows);
-    const downloadParams = new URLSearchParams(searchParams);
-    downloadParams.set('download', 'csv');
-    const downloadUrl = `/admin/reports/pending-recharge?${downloadParams.toString()}`;
-    const navigation = renderAdminNavigation('/admin/reports/pending-recharge');
-
-    const html = `<!DOCTYPE html>
-<html lang="en" dir="ltr">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Pending Recharge Report - Exchange Admin</title>
-  <link rel="stylesheet" href="/assets/plugins/bootstrap/css/bootstrap.css">
-  <link rel="stylesheet" href="/assets/css/style.css">
-  <link rel="stylesheet" href="/assets/css/dark.css">
-  <link rel="stylesheet" href="/assets/css/skins.css">
-  <link rel="stylesheet" href="/assets/css/icons.css">
-  <style>${COMMON_REPORT_CSS}</style>
-</head>
-<body>
-  <div class="page">
-    <div class="page-main">
-      ${navigation}
-      
-      <main class="main-content">
-        <div class="container-fluid px-3 py-3">
-
-          <!-- Header -->
-          <div class="page-title-box">
-            <div>
-              <h4 class="font-weight-bold text-dark mb-1">
-                <i class="fa fa-clock-o text-warning mr-2"></i> Pending Recharge Report
-              </h4>
-              <p class="text-muted small mb-0">View, track and resolve all live transactions currently in pending / processing status.</p>
-            </div>
-            <div class="d-flex" style="gap: 8px;">
-              <a href="${downloadUrl}" class="btn btn-sm btn-success font-weight-bold shadow-sm" id="btnDownload">
-                <i class="fa fa-download mr-1"></i> Download CSV
-              </a>
-              <button class="btn btn-sm btn-outline-primary" onclick="location.reload()">
-                <i class="fa fa-refresh mr-1"></i> Refresh
-              </button>
-            </div>
-          </div>
-
-          <!-- Summary Stats -->
-          <div class="row mb-3">
-            <div class="col-6 col-md-4 mb-2">
-              <div class="summary-card border-left border-warning" style="border-left-width: 4px !important;">
-                <h6>Pending Transactions</h6>
-                <h4 class="text-warning">${result.rowCount}</h4>
-              </div>
-            </div>
-            <div class="col-6 col-md-4 mb-2">
-              <div class="summary-card border-left border-primary" style="border-left-width: 4px !important;">
-                <h6>Pending Volume</h6>
-                <h4 class="text-primary">₹${(Number(totalAmtMinor)/100).toFixed(2)}</h4>
-              </div>
-            </div>
-            <div class="col-12 col-md-4 mb-2">
-              <div class="summary-card border-left border-info" style="border-left-width: 4px !important;">
-                <h6>Filter Active</h6>
-                <h4 class="text-info" style="font-size:16px;">Status: <span class="badge badge-warning text-white">PENDING (Default)</span></h4>
-              </div>
-            </div>
-          </div>
-
-          <!-- Filter Form (Status selected as Pending by default) -->
-          <div class="card card-filter">
-            <div class="card-body">
-              <form method="GET" action="/admin/reports/pending-recharge" id="filterForm">
-                <div class="filter-grid">
-                  <div class="form-group">
-                    <label>Top Entries</label>
-                    <select name="limit" class="form-control">
-                      <option value="20" ${filters.limit === '20' ? 'selected' : ''}>Top 20</option>
-                      <option value="50" ${filters.limit === '50' ? 'selected' : ''}>Top 50</option>
-                      <option value="100" ${filters.limit === '100' ? 'selected' : ''}>Top 100</option>
-                      <option value="500" ${filters.limit === '500' ? 'selected' : ''}>Top 500</option>
-                    </select>
-                  </div>
-                  <div class="form-group">
-                    <label>From Date</label>
-                    <input type="date" name="fromDate" class="form-control" value="${escapeHtml(filters.fromDate)}">
-                  </div>
-                  <div class="form-group">
-                    <label>To Date</label>
-                    <input type="date" name="toDate" class="form-control" value="${escapeHtml(filters.toDate)}">
-                  </div>
-                  <div class="form-group">
-                    <label>Client ID / Ref</label>
-                    <input type="text" name="clientId" class="form-control" value="${escapeHtml(filters.clientId)}" placeholder="Ref ID / UUID">
-                  </div>
-                  <div class="form-group">
-                    <label>Operator</label>
-                    <select name="operatorId" class="form-control">
-                      <option value="">All Operators</option>
-                      ${operatorsRes.rows.map(o => `<option value="${o.id}" ${filters.operatorId === o.id ? 'selected' : ''}>${escapeHtml(o.operator_name)}</option>`).join('')}
-                    </select>
-                  </div>
-                  <div class="form-group">
-                    <label>Circle</label>
-                    <select name="circle" class="form-control">
-                      ${CIRCLES.map(c => `<option value="${c}" ${filters.circle === c ? 'selected' : ''}>${c}</option>`).join('')}
-                    </select>
-                  </div>
-                  <div class="form-group">
-                    <label>Status</label>
-                    <select name="status" class="form-control font-weight-bold">
-                      <option value="pending" ${filters.status === 'pending' ? 'selected' : ''}>Pending (Default)</option>
-                      <option value="successful" ${filters.status === 'successful' ? 'selected' : ''}>Successful</option>
-                      <option value="failed" ${filters.status === 'failed' ? 'selected' : ''}>Failed</option>
-                      <option value="refunded" ${filters.status === 'refunded' ? 'selected' : ''}>Refunded</option>
-                      <option value="" ${filters.status === '' ? 'selected' : ''}>All Status</option>
-                    </select>
-                  </div>
-                  <div class="form-group">
-                    <label>Mobile Number</label>
-                    <input type="text" name="mobile" class="form-control" value="${escapeHtml(filters.mobile)}" placeholder="10-digit number" maxlength="15">
-                  </div>
-                  <div class="form-group">
-                    <label>Amount (₹)</label>
-                    <input type="number" name="amount" class="form-control" value="${escapeHtml(filters.amount)}" placeholder="e.g. 299" step="any">
-                  </div>
-                </div>
-
-                <div class="filter-btn-group">
-                  <a href="/admin/reports/pending-recharge" class="btn btn-sm btn-outline-secondary">
-                    <i class="fa fa-refresh mr-1"></i> Reset
-                  </a>
-                  <button type="submit" class="btn btn-sm btn-warning font-weight-bold px-4 text-dark">
-                    <i class="fa fa-search mr-1"></i> Search Pending Orders
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-
-          <!-- Main Table Card -->
-          <div class="card shadow-sm border-0">
-            <div class="card-body p-0">
-              <div class="table-responsive">
-                <table class="table table-bordered table-hover table-striped table-recharge mb-0">
-                  <thead>
-                    <tr>
-                      <th style="width: 28px;" class="text-center">#</th>
-                      <th style="width: 90px;">Recharge ID</th>
-                      <th style="width: 105px;">Date Time (Sec)</th>
-                      <th style="width: 95px;">Buyer Name</th>
-                      <th style="width: 95px;">Seller Name</th>
-                      <th style="width: 105px;">Operator &amp; Circle</th>
-                      <th style="width: 90px;">Mobile No.</th>
-                      <th style="width: 70px;" class="text-right">Amount</th>
-                      <th style="width: 75px;" class="text-center">Status</th>
-                      <th style="width: 85px;">Ope ID</th>
-                      <th style="width: 110px;">Supplier / Ref ID</th>
-                      <th class="text-center" style="width: 150px;">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody id="rechargeTableBody">
-                    ${tableRows}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-
-        </div>
-      </main>
-    </div>
-  </div>
-
-  ${renderModalsHtml()}
-  ${renderScriptsHtml({ isLive: false })}
-</body>
-</html>`;
-
-    response.writeHead(200, {
-      'content-type': 'text/html; charset=utf-8',
-      'cache-control': 'no-store',
-      'x-content-type-options': 'nosniff',
-    });
-    response.end(await addPanelChrome(html, { role: 'admin', currentPath: '/admin/reports/pending-recharge' }));
+    return db.query(query, values);
   }
 
-  /**
-   * 3. GET /admin/reports/live-recharge - Live Auto-Refreshing Recharge Report
-   * "ooper koi filter show nahi hoga aur sirf only table show hogi aur ye page without any touch automatic every 10 second me refresh hota rahega jisse latest txn apne aap show ho"
-   */
-  async function sendAdminLiveRechargeReportPage(admin, response, searchParams) {
-    const query = `
-      SELECT r.id, r.user_id, r.seller_user_id, r.mobile_number, r.mobile_ciphertext,
-             r.operator_name, r.operator_code, r.circle_name, r.amount_minor, r.margin_minor,
-             r.cost_minor, r.seller_margin_minor, r.buyer_margin_percent, r.seller_margin_percent,
-             r.status, r.idempotency_key, r.provider_reference,
-             r.response_payload, r.with_gst, r.dispute_status, r.dispute_reason, r.dispute_resolution_note,
-             r.created_at, r.updated_at,
-             u_buyer.username AS buyer_username, u_buyer.name AS buyer_name,
-             u_seller.username AS seller_username, u_seller.name AS seller_name
-      FROM recharge_orders r
-      LEFT JOIN users u_buyer ON u_buyer.id = r.user_id
-      LEFT JOIN users u_seller ON u_seller.id = r.seller_user_id
-      ORDER BY r.created_at DESC
-      LIMIT 50
-    `;
-    const result = await db.query(query);
+  function renderPendingTableRows(rows) {
+    if (!rows || rows.length === 0) {
+      return '<tr><td colspan="11" class="text-center py-4 text-muted font-weight-bold">No pending recharge transactions found.</td></tr>';
+    }
 
-    // KPI Counters for today
-    const statsRes = await db.query(`
-      SELECT 
-        COUNT(*) AS total_count,
-        COALESCE(SUM(amount_minor), 0) AS total_minor,
-        COUNT(*) FILTER (WHERE status = 'successful') AS success_count,
-        COALESCE(SUM(amount_minor) FILTER (WHERE status = 'successful'), 0) AS success_minor,
-        COUNT(*) FILTER (WHERE status IN ('pending', 'processing')) AS pending_count,
-        COUNT(*) FILTER (WHERE status = 'failed') AS failed_count
-      FROM recharge_orders
-      WHERE created_at >= (CURRENT_DATE::timestamp AT TIME ZONE 'Asia/Kolkata')
-    `);
-    const stats = statsRes.rows[0] || {};
+    return rows.map((row) => {
+      const amtMinor = BigInt(row.amount_minor || '0');
+      let mobile = row.mobile_number || '';
+      if (!mobile && row.mobile_ciphertext && decryptMobile) {
+        try { mobile = decryptMobile(row.mobile_ciphertext); } catch (_) { mobile = '••••••••••'; }
+      }
 
-    const tableRows = renderTableRows(result.rows);
-    const nowTime = new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' });
-    const navigation = renderAdminNavigation('/admin/reports/live-recharge');
+      const payload = typeof row.response_payload === 'object' && row.response_payload !== null ? row.response_payload : {};
+      let durationText = '0 sec';
+      if (row.duration_ms !== undefined && row.duration_ms !== null) {
+        const ms = Number(row.duration_ms);
+        durationText = ms >= 1000 ? `${Math.round(ms / 1000)} sec` : `${ms} ms`;
+      } else if (payload.duration_ms !== undefined && payload.duration_ms !== null) {
+        const ms = Number(payload.duration_ms);
+        durationText = ms >= 1000 ? `${Math.round(ms / 1000)} sec` : `${ms} ms`;
+      } else if (row.updated_at && row.created_at) {
+        const diffSec = Math.max(0, Math.round((new Date(row.updated_at).getTime() - new Date(row.created_at).getTime()) / 1000));
+        durationText = `${diffSec} sec`;
+      }
+
+      const reqTime = formatShortDateTime(row.request_received_at || row.created_at);
+      const resTime = formatShortDateTime(row.response_at || row.updated_at || row.created_at);
+
+      let statusText = 'Unknown';
+      let statusCls = 'st-unknown';
+      let rowToneCls = 'pr-row-neutral';
+      const stLower = String(row.status || '').toLowerCase();
+      if (stLower === 'successful') {
+        statusText = 'Success';
+        statusCls = 'st-success';
+        rowToneCls = 'pr-row-success';
+      } else if (stLower === 'pending' || stLower === 'processing' || stLower === 'in_process') {
+        statusText = 'Pending';
+        statusCls = 'st-pending';
+        rowToneCls = 'pr-row-pending';
+      } else if (stLower === 'failed') {
+        statusText = 'Failure';
+        statusCls = 'st-failed';
+        rowToneCls = 'pr-row-failed';
+      } else if (stLower === 'refunded') {
+        statusText = 'Refunded';
+        statusCls = 'st-refunded';
+        rowToneCls = 'pr-row-refunded';
+      }
+
+      const supplierId = payload.supplierTxnId || payload.txnid || payload.operatorTxnId || '-';
+      const opeId = row.provider_reference || '-';
+      const clientId = row.idempotency_key || '-';
+      const shortRechargeId = row.short_id || row.id.replace(/-/g, '').slice(0, 7).toUpperCase();
+      const amountFormatted = (Number(amtMinor) / 100).toFixed(2).replace(/\.00$/, '');
+
+      const amtNum = Number(amtMinor || 0n);
+      const buyerMarginAmt = (Number(row.margin_minor || 0) / 100).toFixed(2);
+      const buyerMarginPct = row.buyer_margin_percent != null && Number(row.buyer_margin_percent) > 0
+        ? Number(row.buyer_margin_percent).toFixed(2)
+        : (amtNum > 0 && row.margin_minor ? ((Number(row.margin_minor) / amtNum) * 100).toFixed(2) : '0');
+
+      const closingBalVal = payload.closing_balance || payload.closingBalance || (row.closing_balance_minor != null ? (Number(row.closing_balance_minor) / 100).toFixed(2) : '-');
+      const supplierBalVal = payload.supplier_balance || payload.api_balance || payload.provider_balance || '-';
+      const rfrVal = payload.rfr ?? payload.rfr_count ?? 0;
+      const apiName = payload.api_name || payload.apiName || (Array.isArray(payload.routing_attempts) && payload.routing_attempts[0]?.seller_api_name) || 'Admin API';
+      const rehitCount = Number(payload.rehit_count || (Array.isArray(payload.routing_attempts) && payload.routing_attempts.length > 1 ? payload.routing_attempts.length - 1 : 0) || 0);
+      const modeVal = String(payload.mode || payload.inbound_request?.mode || 'API').toUpperCase();
+      const userLabel = row.buyer_business_name || row.buyer_name || row.buyer_username || 'N/A';
+      const userHeader = row.buyer_username ? `${row.buyer_username} - ${userLabel}` : userLabel;
+
+      return `
+        <tr class="${rowToneCls}" data-order-id="${escapeHtml(row.id)}">
+          <td>
+            <div class="rid-val" title="Full ID: ${escapeHtml(row.id)}">${escapeHtml(shortRechargeId)}</div>
+            ${rehitCount > 0 ? `<span class="rehit-badge">Rehit : ${rehitCount}</span>` : ''}
+          </td>
+          <td class="dt-cell">
+            <div>${escapeHtml(reqTime)}</div>
+            <div>${escapeHtml(resTime)}</div>
+            <div class="dt-dur">${escapeHtml(durationText)}</div>
+          </td>
+          <td>
+            <div class="usr-name text-truncate" title="${escapeHtml(userHeader)}">${escapeHtml(userHeader)}</div>
+          </td>
+          <td class="op-cell">${escapeHtml(row.operator_name || row.operator_code || '-')}</td>
+          <td class="cir-cell">${escapeHtml(row.circle_name || 'All')}</td>
+          <td class="num-cell">${escapeHtml(mobile)}</td>
+          <td class="amt-cell">
+            <div class="amt-main">${escapeHtml(amountFormatted)}</div>
+            <div class="amt-sub">M : ${escapeHtml(buyerMarginAmt)} (${escapeHtml(buyerMarginPct)}%)</div>
+            <div class="amt-sub">B : ${escapeHtml(String(closingBalVal))}</div>
+          </td>
+          <td class="text-center"><span class="st-pill ${statusCls}">${statusText}</span></td>
+          <td class="api-cell">
+            <span>${escapeHtml(apiName)}</span>
+            <i class="fa fa-info-circle api-info-ico" title="${escapeHtml(apiName)} (${escapeHtml(row.operator_code || '')})"></i>
+          </td>
+          <td class="ids-cell">
+            <div class="id-opt" title="Opt ID: ${escapeHtml(opeId)}">O : ${escapeHtml(opeId)}</div>
+            <div class="id-sup" title="Supplier ID: ${escapeHtml(supplierId)}">S : ${escapeHtml(supplierId)}</div>
+            <div class="id-cli" title="Client ID: ${escapeHtml(clientId)}">C : ${escapeHtml(clientId)}</div>
+            <div class="id-bal">Bal : ${escapeHtml(String(supplierBalVal))}</div>
+            <div class="id-rfr">RFR : ${escapeHtml(String(rfrVal))}</div>
+          </td>
+          <td class="text-center mode-cell">${escapeHtml(modeVal)}</td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  async function sendAdminPendingRechargeReportPage(admin, response, searchParams) {
+    const filters = parsePendingReportFilters(searchParams);
+
+    const [operatorsRes, usersRes, result] = await Promise.all([
+      db.query("SELECT id, operator_name FROM operator_definitions WHERE deleted_at IS NULL ORDER BY operator_name ASC"),
+      db.query("SELECT id, username, name, business_name FROM users WHERE deleted_at IS NULL AND role = 'user' ORDER BY id DESC LIMIT 400").catch(() => ({ rows: [] })),
+      queryPendingReportOrders(filters),
+    ]);
+
+    const tableRows = renderPendingTableRows(result.rows);
+    const userDatalistOptions = (usersRes.rows || []).map((u) => {
+      const displayVal = u.username || u.business_name || u.name || u.id;
+      const labelTxt = `${u.business_name || u.name || 'User'} (${u.username || ''})`;
+      return `<option value="${escapeHtml(displayVal)}">${escapeHtml(labelTxt)}</option>`;
+    }).join('');
 
     const html = `<!DOCTYPE html>
 <html lang="en" dir="ltr">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Live Recharge Report - Exchange Admin</title>
+  <title>Pending Recharge Report - Admin Panel</title>
   <link rel="stylesheet" href="/assets/plugins/bootstrap/css/bootstrap.css">
-  <link rel="stylesheet" href="/assets/css/style.css">
-  <link rel="stylesheet" href="/assets/css/dark.css">
-  <link rel="stylesheet" href="/assets/css/skins.css">
   <link rel="stylesheet" href="/assets/css/icons.css">
   <style>
     ${COMMON_REPORT_CSS}
-    .live-top-banner {
-      background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
-      color: #fff;
-      border-radius: 8px;
-      padding: 16px 20px;
-      margin-bottom: 20px;
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+    }
+    .pr-shell {
+      width: 100%;
+      padding: 8px 10px 14px;
+    }
+    .pr-filter-card {
+      background: var(--card-surface);
+      border: 1px solid rgba(255, 255, 255, 0.95);
+      border-top: 2.5px solid #0284c7;
+      border-radius: 13px;
+      box-shadow: var(--card-shadow);
+      padding: 8px 11px 7px;
+      margin-bottom: 8px;
+    }
+    .pr-filter-grid {
+      display: grid;
+      grid-template-columns: 1.05fr 1.25fr 1.05fr 1.05fr 1fr 0.75fr auto;
+      gap: 7px;
+      align-items: end;
+    }
+    @media (max-width: 1100px) {
+      .pr-filter-grid { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+    }
+    .pr-btn-group {
       display: flex;
-      justify-content: space-between;
       align-items: center;
+      gap: 5px;
+      padding-bottom: 0;
+    }
+    .pr-btn-search {
+      width: 30px;
+      height: 27px;
+      border: 1px solid rgba(2, 132, 199, 0.25);
+      border-radius: 8px;
+      background: linear-gradient(145deg, #38bdf8 0%, #0284c7 100%);
+      color: #ffffff;
+      font-size: 12px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      box-shadow: 0 4px 10px -2px rgba(2, 132, 199, 0.36), inset 0 1px 1px rgba(255, 255, 255, 0.5);
+    }
+    .pr-btn-search:hover { transform: translateY(-1px); color: #fff; }
+    .pr-btn-clear {
+      width: 30px;
+      height: 27px;
+      border: 1px solid rgba(225, 29, 72, 0.25);
+      border-radius: 8px;
+      background: linear-gradient(145deg, #fb7185 0%, #e11d48 100%);
+      color: #ffffff !important;
+      font-size: 12px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      text-decoration: none !important;
+      box-shadow: 0 4px 10px -2px rgba(225, 29, 72, 0.34), inset 0 1px 1px rgba(255, 255, 255, 0.45);
+    }
+    .pr-btn-clear:hover { transform: translateY(-1px); color: #fff !important; }
+    .pr-chk-row {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      margin-top: 7px;
       flex-wrap: wrap;
-      gap: 12px;
-      box-shadow: 0 4px 15px rgba(0,0,0,0.08);
+    }
+    .pr-chk-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin: 0;
+      font-size: 12px;
+      font-weight: 800;
+      color: #0f2942;
+      cursor: pointer;
+      user-select: none;
+    }
+    .pr-chk-label input {
+      width: 14px;
+      height: 14px;
+      accent-color: #0284c7;
+      cursor: pointer;
+    }
+    .pr-table-card {
+      background: var(--card-surface);
+      border: 1px solid rgba(255, 255, 255, 0.95);
+      border-radius: 13px;
+      box-shadow: var(--card-shadow);
+      overflow: hidden;
+    }
+    .pr-row-success { background: linear-gradient(90deg, rgba(220, 252, 231, 0.56) 0%, rgba(236, 253, 245, 0.48) 100%); }
+    .pr-row-pending { background: linear-gradient(90deg, rgba(254, 243, 199, 0.54) 0%, rgba(255, 251, 235, 0.46) 100%); }
+    .pr-row-failed { background: linear-gradient(90deg, rgba(255, 228, 230, 0.54) 0%, rgba(255, 241, 242, 0.46) 100%); }
+    .pr-row-refunded { background: linear-gradient(90deg, rgba(224, 242, 254, 0.54) 0%, rgba(240, 249, 255, 0.46) 100%); }
+    .table-recharge tbody tr.pr-row-success:hover { background: rgba(209, 250, 229, 0.78); }
+    .table-recharge tbody tr.pr-row-pending:hover { background: rgba(253, 230, 138, 0.55); }
+    .table-recharge tbody tr.pr-row-failed:hover { background: rgba(254, 205, 211, 0.6); }
+    .table-recharge tbody tr.pr-row-refunded:hover { background: rgba(186, 230, 253, 0.65); }
+    .id-bal, .id-rfr {
+      font-style: italic;
+      font-weight: 700;
+      color: #e11d48;
+      line-height: 1.25;
     }
   </style>
 </head>
 <body>
-  <div class="page">
-    <div class="page-main">
-      ${navigation}
-      
-      <main class="main-content">
-        <div class="container-fluid px-3 py-3">
-
-          <!-- Live Top Banner (No Filter Form) -->
-          <div class="live-top-banner">
-            <div>
-              <div class="d-flex align-items-center mb-1">
-                <span class="badge badge-success px-3 py-1 font-weight-bold pulse-badge mr-2" id="livePulseBadge" style="background:#10b981;font-size:12px;border-radius:20px;">
-                  <span class="spinner-grow spinner-grow-sm mr-1" role="status" style="width:7px;height:7px;"></span> LIVE STREAM
-                </span>
-                <h4 class="mb-0 font-weight-bold text-white">Live Recharge Report</h4>
-              </div>
-              <p class="text-white-50 mb-0 small">
-                Live real-time transaction board auto-refreshing every 10 seconds (Real-time Transaction Feed).
-              </p>
-            </div>
-            <div class="d-flex align-items-center flex-wrap" style="gap: 10px;">
-              <div class="bg-dark px-3 py-2 rounded border border-secondary text-white small d-flex align-items-center">
-                <i class="fa fa-refresh fa-spin text-warning mr-2"></i> Auto-refresh in: <strong id="autoRefreshCountdown" class="text-warning ml-1" style="font-size:14px;">10s</strong>
-              </div>
-              <div class="bg-dark px-3 py-2 rounded border border-secondary text-white small d-flex align-items-center">
-                <i class="fa fa-clock-o text-info mr-2"></i> Updated: <span id="liveLastUpdated" class="text-light ml-1 font-weight-bold">${nowTime}</span>
-              </div>
-              <button type="button" id="btnManualRefresh" class="btn btn-sm btn-primary font-weight-bold shadow-sm px-3">
-                <i class="fa fa-refresh mr-1"></i> Refresh Now
-              </button>
-            </div>
+  <div class="pr-shell">
+    <!-- Compact Filter Strip -->
+    <section class="pr-filter-card" aria-label="Pending Recharge Filters">
+      <form method="GET" action="/admin/reports/pending-recharge" id="pendingFilterForm">
+        <div class="pr-filter-grid">
+          <div class="rr-field">
+            <label for="pfApiName">API</label>
+            <select id="pfApiName" name="apiName" class="rr-select">
+              <option value="">ALL APIS</option>
+              <option value="Admin API" ${filters.apiName === 'Admin API' ? 'selected' : ''}>Admin API</option>
+              <option value="Admin Recharge API" ${filters.apiName === 'Admin Recharge API' ? 'selected' : ''}>Admin Recharge API</option>
+              <option value="Manual" ${filters.apiName === 'Manual' ? 'selected' : ''}>Manual</option>
+            </select>
           </div>
-
-          <!-- Summary Stats for Today -->
-          <div class="row mb-3">
-            <div class="col-6 col-md-3 mb-2">
-              <div class="summary-card border-left border-primary" style="border-left-width: 4px !important;">
-                <h6>Total Today Txns</h6>
-                <h4 class="text-primary" id="kpiTotalCount">${stats.total_count || 0} <small class="text-muted" style="font-size:13px;">(₹${(Number(stats.total_minor || 0)/100).toFixed(2)})</small></h4>
-              </div>
-            </div>
-            <div class="col-6 col-md-3 mb-2">
-              <div class="summary-card border-left border-success" style="border-left-width: 4px !important;">
-                <h6>Successful Today</h6>
-                <h4 class="text-success" id="kpiSuccessCount">${stats.success_count || 0} <small class="text-muted" style="font-size:13px;">(₹${(Number(stats.success_minor || 0)/100).toFixed(2)})</small></h4>
-              </div>
-            </div>
-            <div class="col-6 col-md-3 mb-2">
-              <div class="summary-card border-left border-warning" style="border-left-width: 4px !important;">
-                <h6>Pending Orders</h6>
-                <h4 class="text-warning" id="kpiPendingCount">${stats.pending_count || 0}</h4>
-              </div>
-            </div>
-            <div class="col-6 col-md-3 mb-2">
-              <div class="summary-card border-left border-danger" style="border-left-width: 4px !important;">
-                <h6>Failed Today</h6>
-                <h4 class="text-danger" id="kpiFailedCount">${stats.failed_count || 0}</h4>
-              </div>
-            </div>
+          <div class="rr-field">
+            <label for="pfUserSearch">User / Client</label>
+            <input id="pfUserSearch" type="text" name="userSearch" list="pendingUserClientList" class="rr-input"
+                   value="${escapeHtml(filters.userSearch)}" placeholder="Search user by firm name, mobile, email, ...">
+            <datalist id="pendingUserClientList">${userDatalistOptions}</datalist>
           </div>
-
-          <!-- Live Table Card (Direct Table, No Filter) -->
-          <div class="card shadow-sm border-0">
-            <div class="card-header bg-white py-3 border-bottom d-flex justify-content-between align-items-center">
-              <h6 class="mb-0 font-weight-bold text-dark">
-                <i class="fa fa-bolt text-warning mr-1"></i> Latest Incoming Recharges (Latest 50 Feed)
-              </h6>
-              <span class="badge badge-light border text-muted px-2 py-1 small">Automatic Live Polling: Active</span>
-            </div>
-            <div class="card-body p-0">
-              <div class="table-responsive">
-                <table class="table table-bordered table-hover table-striped table-recharge mb-0">
-                  <thead>
-                    <tr>
-                      <th style="width: 28px;" class="text-center">#</th>
-                      <th style="width: 90px;">Recharge ID</th>
-                      <th style="width: 105px;">Date Time (Sec)</th>
-                      <th style="width: 95px;">Buyer Name</th>
-                      <th style="width: 95px;">Seller Name</th>
-                      <th style="width: 105px;">Operator &amp; Circle</th>
-                      <th style="width: 90px;">Mobile No.</th>
-                      <th style="width: 70px;" class="text-right">Amount</th>
-                      <th style="width: 75px;" class="text-center">Status</th>
-                      <th style="width: 85px;">Ope ID</th>
-                      <th style="width: 110px;">Supplier / Ref ID</th>
-                      <th class="text-center" style="width: 150px;">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody id="rechargeTableBody">
-                    ${tableRows}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+          <div class="rr-field">
+            <label for="pfOperator">Operator</label>
+            <select id="pfOperator" name="operatorId" class="rr-select">
+              <option value="">Select Operator</option>
+              ${(operatorsRes.rows || []).map((o) => `<option value="${escapeHtml(o.id)}" ${filters.operatorId === o.id ? 'selected' : ''}>${escapeHtml(o.operator_name)}</option>`).join('')}
+            </select>
           </div>
-
+          <div class="rr-field">
+            <label for="pfCircle">Circle</label>
+            <select id="pfCircle" name="circle" class="rr-select">
+              <option value="">Select Circle</option>
+              ${CIRCLES.map((c) => `<option value="${escapeHtml(c)}" ${filters.circle === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="rr-field">
+            <label for="pfStatus">Status</label>
+            <select id="pfStatus" name="status" class="rr-select">
+              <option value="">Select Status</option>
+              <option value="successful" ${filters.status === 'successful' ? 'selected' : ''}>Success</option>
+              <option value="pending" ${filters.status === 'pending' ? 'selected' : ''}>Pending</option>
+              <option value="failed" ${filters.status === 'failed' ? 'selected' : ''}>Failure</option>
+              <option value="refunded" ${filters.status === 'refunded' ? 'selected' : ''}>Refunded</option>
+            </select>
+          </div>
+          <div class="rr-field">
+            <label for="pfAmount">Amount</label>
+            <input id="pfAmount" type="number" name="amount" class="rr-input" value="${escapeHtml(filters.amount)}" placeholder="Amount" step="any">
+          </div>
+          <div class="pr-btn-group">
+            <button type="submit" class="pr-btn-search" title="Search Pending Recharges"><i class="fa fa-search"></i></button>
+            <a href="/admin/reports/pending-recharge" class="pr-btn-clear" title="Clear Filters"><i class="fa fa-times"></i></a>
+          </div>
         </div>
-      </main>
-    </div>
+        <div class="pr-chk-row">
+          <label class="pr-chk-label">
+            <input type="checkbox" id="chkKeepSame" name="keepSame" value="1" ${filters.keepSame ? 'checked' : ''}>
+            <span>Keep Same Recharge</span>
+          </label>
+          <label class="pr-chk-label">
+            <input type="checkbox" id="chkStopAutoRefresh">
+            <span>Stop Auto Refresh</span>
+          </label>
+        </div>
+      </form>
+    </section>
+
+    <!-- Full-Width Table Only -->
+    <section class="pr-table-card" aria-label="Pending Recharge Table">
+      <div class="table-responsive">
+        <table class="table table-hover table-recharge mb-0">
+          <thead>
+            <tr>
+              <th>Recharge ID</th>
+              <th>Date &amp; Time</th>
+              <th>User Details</th>
+              <th>Operator</th>
+              <th>Circle</th>
+              <th>Number</th>
+              <th>Amount</th>
+              <th class="text-center">Status</th>
+              <th>API</th>
+              <th>Opt ID / <span class="hdr-sup">Supplier ID</span> / <span class="hdr-cli">Client ID</span></th>
+              <th class="text-center">Mode</th>
+            </tr>
+          </thead>
+          <tbody id="pendingTableBody">
+            ${tableRows}
+          </tbody>
+        </table>
+      </div>
+    </section>
   </div>
 
-  ${renderModalsHtml()}
-  ${renderScriptsHtml({ isLive: true })}
+  <script>
+    (function () {
+      var chkStop = document.getElementById('chkStopAutoRefresh');
+      var chkKeep = document.getElementById('chkKeepSame');
+      var form = document.getElementById('pendingFilterForm');
+      var tbody = document.getElementById('pendingTableBody');
+
+      function collectSeenIds() {
+        var rows = tbody ? tbody.querySelectorAll('tr[data-order-id]') : [];
+        var ids = [];
+        for (var i = 0; i < rows.length; i++) {
+          var id = rows[i].getAttribute('data-order-id');
+          if (id) ids.push(id);
+        }
+        return ids;
+      }
+
+      function refreshPendingTable() {
+        if ((chkStop && chkStop.checked) || !form || !tbody) return;
+        var params = new URLSearchParams(new FormData(form));
+        if (chkKeep && chkKeep.checked) {
+          params.set('keepSame', '1');
+          var seen = collectSeenIds();
+          if (seen.length) params.set('seenIds', seen.join(','));
+        } else {
+          params.delete('keepSame');
+        }
+        fetch('/api/admin/reports/pending-recharge/data?' + params.toString(), {
+          credentials: 'same-origin',
+          headers: { 'Accept': 'application/json' },
+        })
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (data) {
+            if (data && data.ok && typeof data.tableRows === 'string') {
+              tbody.innerHTML = data.tableRows;
+            }
+          })
+          .catch(function () {});
+      }
+
+      setInterval(refreshPendingTable, 10000);
+    })();
+  </script>
 </body>
 </html>`;
 
@@ -1530,55 +1923,133 @@ module.exports = function createAdminRechargeReportPage({
       'cache-control': 'no-store',
       'x-content-type-options': 'nosniff',
     });
-    response.end(await addPanelChrome(html, { role: 'admin', currentPath: '/admin/reports/live-recharge' }));
+    response.end(html);
   }
 
   /**
-   * 4. GET /api/admin/reports/live-recharge/data - 10-Second Auto-Refresh API for Live Table
+   * GET /api/admin/reports/pending-recharge/data - 10-Second Auto-Refresh JSON Feed
+   */
+  async function handleGetPendingRechargeData(request, response, searchParams) {
+    const filters = parsePendingReportFilters(searchParams);
+    const seenIdsRaw = String(searchParams.get('seenIds') || '').trim();
+    const seenIds = seenIdsRaw ? seenIdsRaw.split(',').map((s) => s.trim()).filter(Boolean) : [];
+    const result = await queryPendingReportOrders(filters, seenIds);
+    sendJson(response, 200, {
+      ok: true,
+      count: result.rows.length,
+      tableRows: renderPendingTableRows(result.rows),
+    });
+  }
+
+  async function getConfiguredLiveRefreshSeconds() {
+    if (typeof getGeneralSettings !== 'function') return 10;
+    try {
+      const gen = await getGeneralSettings();
+      const parsed = parseInt(gen?.liveRechargeRefreshSeconds, 10);
+      return Number.isFinite(parsed) && parsed >= 2 ? Math.min(300, parsed) : 10;
+    } catch (_) {
+      return 10;
+    }
+  }
+
+  /**
+   * 3. GET /admin/reports/live-recharge - Live Auto-Refreshing Recharge Report
+   * Matches /admin/reports/recharge-report layout directly from the top with NO filters or extra cards above the table,
+   * auto-refreshing according to `liveRechargeRefreshSeconds` in General Settings.
+   */
+  async function sendAdminLiveRechargeReportPage(admin, response) {
+    const [refreshSeconds, result] = await Promise.all([
+      getConfiguredLiveRefreshSeconds(),
+      db.query(`
+        SELECT r.id, r.user_id, r.mobile_number, r.mobile_ciphertext,
+               r.operator_name, r.operator_code, r.circle_name, r.amount_minor, r.margin_minor,
+               r.cost_minor, r.buyer_margin_percent,
+               r.status, r.idempotency_key, r.provider_reference,
+               r.response_payload, r.with_gst,
+               r.request_received_at, r.response_at, r.duration_ms,
+               r.dispute_status, r.dispute_reason, r.dispute_resolution_note,
+               r.created_at, r.updated_at,
+               u_buyer.username AS buyer_username, u_buyer.name AS buyer_name,
+               u_buyer.business_name AS buyer_business_name
+        FROM recharge_orders r
+        LEFT JOIN users u_buyer ON u_buyer.id = r.user_id
+        ORDER BY r.created_at DESC
+        LIMIT 50
+      `),
+    ]);
+
+    const tableRows = renderTableRows(result.rows);
+
+    const bodyHtml = `
+      <div class="rr-wrap" data-live-refresh-seconds="${refreshSeconds}">
+        <section class="rr-card-3d" aria-label="Live Recharge Transactions">
+          <div class="table-responsive">
+            <table class="table table-hover table-recharge mb-0">
+              <thead>
+                ${renderTableHeaderHtml()}
+              </thead>
+              <tbody id="rechargeTableBody">
+                ${tableRows}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+      ${renderModalsHtml()}
+    `;
+
+    const html = renderAdminShellPage({
+      title: 'Live Recharge Report - Admin Panel',
+      activePath: '/admin/reports/live-recharge',
+      adminName: admin?.name || admin?.username || 'Admin',
+      extraCss: COMMON_REPORT_CSS,
+      bodyHtml,
+      extraScripts: renderScriptsHtml({
+        isLive: true,
+        includeCoreLibs: false,
+        liveRefreshSeconds: refreshSeconds,
+      }),
+    });
+
+    response.writeHead(200, {
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+    });
+    response.end(html);
+  }
+
+  /**
+   * 4. GET /api/admin/reports/live-recharge/data - Auto-Refresh API for Live Table
    */
   async function handleGetLiveRechargeData(request, response) {
-    const query = `
-      SELECT r.id, r.user_id, r.seller_user_id, r.mobile_number, r.mobile_ciphertext,
-             r.operator_name, r.operator_code, r.circle_name, r.amount_minor, r.margin_minor,
-             r.cost_minor, r.seller_margin_minor, r.buyer_margin_percent, r.seller_margin_percent,
-             r.status, r.idempotency_key, r.provider_reference,
-             r.response_payload, r.with_gst, r.dispute_status, r.dispute_reason, r.dispute_resolution_note,
-             r.created_at, r.updated_at,
-             u_buyer.username AS buyer_username, u_buyer.name AS buyer_name,
-             u_seller.username AS seller_username, u_seller.name AS seller_name
-      FROM recharge_orders r
-      LEFT JOIN users u_buyer ON u_buyer.id = r.user_id
-      LEFT JOIN users u_seller ON u_seller.id = r.seller_user_id
-      ORDER BY r.created_at DESC
-      LIMIT 50
-    `;
-    const result = await db.query(query);
-
-    const statsRes = await db.query(`
-      SELECT 
-        COUNT(*) AS total_count,
-        COALESCE(SUM(amount_minor), 0) AS total_minor,
-        COUNT(*) FILTER (WHERE status = 'successful') AS success_count,
-        COALESCE(SUM(amount_minor) FILTER (WHERE status = 'successful'), 0) AS success_minor,
-        COUNT(*) FILTER (WHERE status IN ('pending', 'processing')) AS pending_count,
-        COUNT(*) FILTER (WHERE status = 'failed') AS failed_count
-      FROM recharge_orders
-      WHERE created_at >= (CURRENT_DATE::timestamp AT TIME ZONE 'Asia/Kolkata')
-    `);
-    const stats = statsRes.rows[0] || {};
+    const [refreshSeconds, result] = await Promise.all([
+      getConfiguredLiveRefreshSeconds(),
+      db.query(`
+        SELECT r.id, r.user_id, r.mobile_number, r.mobile_ciphertext,
+               r.operator_name, r.operator_code, r.circle_name, r.amount_minor, r.margin_minor,
+               r.cost_minor, r.buyer_margin_percent,
+               r.status, r.idempotency_key, r.provider_reference,
+               r.response_payload, r.with_gst,
+               r.request_received_at, r.response_at, r.duration_ms,
+               r.dispute_status, r.dispute_reason, r.dispute_resolution_note,
+               r.created_at, r.updated_at,
+               u_buyer.username AS buyer_username, u_buyer.name AS buyer_name,
+               u_buyer.business_name AS buyer_business_name
+        FROM recharge_orders r
+        LEFT JOIN users u_buyer ON u_buyer.id = r.user_id
+        ORDER BY r.created_at DESC
+        LIMIT 50
+      `),
+    ]);
 
     const tableRows = renderTableRows(result.rows);
     const nowTime = new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' });
 
     sendJson(response, 200, {
       ok: true,
+      refreshSeconds,
       tableRows,
-      totalCount: Number(stats.total_count || 0),
-      totalAmtFormatted: (Number(stats.total_minor || 0) / 100).toFixed(2),
-      successCount: Number(stats.success_count || 0),
-      successAmtFormatted: (Number(stats.success_minor || 0) / 100).toFixed(2),
-      pendingCount: Number(stats.pending_count || 0),
-      failedCount: Number(stats.failed_count || 0),
       lastUpdated: nowTime,
     });
   }
@@ -1595,10 +2066,6 @@ module.exports = function createAdminRechargeReportPage({
       'Buyer ID',
       'Buyer Margin (%)',
       'Buyer Margin (INR)',
-      'Seller Name',
-      'Seller ID',
-      'Seller Margin (%)',
-      'Seller Margin (INR)',
       'Operator',
       'Circle',
       'Mobile Number',
@@ -1632,11 +2099,6 @@ module.exports = function createAdminRechargeReportPage({
         ? Number(row.buyer_margin_percent).toFixed(2)
         : (row.amount_minor > 0 && row.margin_minor ? ((Number(row.margin_minor) / Number(row.amount_minor)) * 100).toFixed(2) : '0.00');
 
-      const sMarginAmt = (Number(row.seller_margin_minor || 0) / 100).toFixed(2);
-      const sMarginPct = row.seller_margin_percent != null && Number(row.seller_margin_percent) > 0
-        ? Number(row.seller_margin_percent).toFixed(2)
-        : (row.amount_minor > 0 && row.seller_margin_minor ? ((Number(row.seller_margin_minor) / Number(row.amount_minor)) * 100).toFixed(2) : '0.00');
-
       const sanitize = (val) => `"${String(val || '').replace(/"/g, '""')}"`;
 
       return [
@@ -1647,10 +2109,6 @@ module.exports = function createAdminRechargeReportPage({
         sanitize(row.user_id),
         sanitize(bMarginPct + '%'),
         sanitize(bMarginAmt),
-        sanitize(row.seller_name || row.seller_username || 'Direct'),
-        sanitize(row.seller_user_id || ''),
-        sanitize(sMarginPct + '%'),
-        sanitize(sMarginAmt),
         sanitize(row.operator_name || row.operator_code || ''),
         sanitize(row.circle_name || 'All'),
         sanitize(mobile),
@@ -1683,8 +2141,8 @@ module.exports = function createAdminRechargeReportPage({
     try {
       await client.query('BEGIN');
       const orderRes = await client.query(
-        `SELECT id, user_id, seller_user_id, seller_api_id, amount_minor, cost_minor, margin_minor, seller_margin_minor,
-                mobile_number, status, response_payload
+        `SELECT id, user_id, amount_minor, cost_minor, margin_minor,
+                mobile_number, status, idempotency_key, response_payload
          FROM recharge_orders
          WHERE id = $1 FOR UPDATE`,
         [orderId],
@@ -1707,30 +2165,19 @@ module.exports = function createAdminRechargeReportPage({
         ? BigInt(order.cost_minor || order.amount_minor || '0')
         : BigInt(order.amount_minor || '0');
 
-      const walletMode = await getWalletMode(client);
-      const isSeparate = (walletMode === 'separate');
-
-      // 1. Credit refund to Buyer's wallet
+      // Credit refund to User's unified wallet
       const buyerWalletRes = await client.query(
-        "SELECT id, balance_minor, buyer_balance_minor, seller_balance_minor FROM wallets WHERE user_id = $1 AND currency = 'INR' FOR UPDATE",
+        "SELECT id, balance_minor FROM wallets WHERE user_id = $1 AND currency = 'INR' FOR UPDATE",
         [buyerId],
       );
       if (!buyerWalletRes.rowCount) throw httpError('Buyer wallet not found.', 404);
       const buyerWallet = buyerWalletRes.rows[0];
 
-      if (isSeparate) {
-        const newBuyerBal = BigInt(buyerWallet.buyer_balance_minor || 0) + refundAmountMinor;
-        await client.query(
-          "UPDATE wallets SET buyer_balance_minor = $1, balance_minor = balance_minor + $2, updated_at = now() WHERE id = $3",
-          [newBuyerBal, refundAmountMinor, buyerWallet.id],
-        );
-      } else {
-        const newBuyerBal = BigInt(buyerWallet.balance_minor || 0) + refundAmountMinor;
-        await client.query(
-          "UPDATE wallets SET balance_minor = $1, buyer_balance_minor = buyer_balance_minor + $2, updated_at = now() WHERE id = $3",
-          [newBuyerBal, refundAmountMinor, buyerWallet.id],
-        );
-      }
+      const newBuyerBal = BigInt(buyerWallet.balance_minor || 0) + refundAmountMinor;
+      await client.query(
+        "UPDATE wallets SET balance_minor = $1, updated_at = now() WHERE id = $2",
+        [newBuyerBal, buyerWallet.id],
+      );
 
       await client.query(
         `INSERT INTO wallet_entries (
@@ -1744,48 +2191,7 @@ module.exports = function createAdminRechargeReportPage({
         ],
       );
 
-      // 2. Debit credited amount from Seller's wallet ONLY if seller was previously credited (order was successful)
-      if (order.status === 'successful' && order.seller_user_id) {
-        const amtMinor = BigInt(order.amount_minor || '0');
-        const sellerMarginMinor = BigInt(order.seller_margin_minor || '0');
-        const sellerCreditMinor = amtMinor > sellerMarginMinor ? amtMinor - sellerMarginMinor : 0n;
-
-        if (sellerCreditMinor > 0n) {
-          const sellerWalletRes = await client.query(
-            "SELECT id, balance_minor, buyer_balance_minor, seller_balance_minor FROM wallets WHERE user_id = $1 AND currency = 'INR' FOR UPDATE",
-            [order.seller_user_id],
-          );
-          if (sellerWalletRes.rowCount > 0) {
-            const sellerWallet = sellerWalletRes.rows[0];
-            if (isSeparate) {
-              const newSellerBal = BigInt(sellerWallet.seller_balance_minor || 0) - sellerCreditMinor;
-              await client.query(
-                "UPDATE wallets SET seller_balance_minor = GREATEST(0, $1), balance_minor = GREATEST(0, balance_minor - $2), updated_at = now() WHERE id = $3",
-                [newSellerBal, sellerCreditMinor, sellerWallet.id],
-              );
-            } else {
-              const newSellerBal = BigInt(sellerWallet.balance_minor || 0) - sellerCreditMinor;
-              await client.query(
-                "UPDATE wallets SET balance_minor = GREATEST(0, $1), seller_balance_minor = GREATEST(0, seller_balance_minor - $2), updated_at = now() WHERE id = $3",
-                [newSellerBal, sellerCreditMinor, sellerWallet.id],
-              );
-            }
-            await client.query(
-              `INSERT INTO wallet_entries (
-                 wallet_id, user_id, amount_minor, entry_type, reference_type, reference_id, idempotency_key, description
-               ) VALUES (
-                 $1, $2, $3, 'debit', 'seller_failed_reversal', $4, $5, $6
-               ) ON CONFLICT (wallet_id, idempotency_key) DO NOTHING`,
-              [
-                sellerWallet.id, order.seller_user_id, sellerCreditMinor, order.id,
-                `adm_fail_rev_${order.id}`, `Reversal for Failed Recharge (${order.mobile_number || ''})`,
-              ],
-            );
-          }
-        }
-      }
-
-      // 3. Update order status to failed / refunded
+      // Update order status to failed / refunded
       const updatedPayload = typeof order.response_payload === 'object' && order.response_payload !== null
         ? order.response_payload
         : {};
@@ -1801,19 +2207,44 @@ module.exports = function createAdminRechargeReportPage({
         [reason, JSON.stringify(updatedPayload), order.id],
       );
 
-      if (order.seller_user_id) {
-        await applyDisputeRefundPenalty(client, {
-          orderId: order.id,
-          sellerId: order.seller_user_id,
-          rechargeAmountMinor: order.amount_minor,
-          reason,
-        }).catch(() => {});
+      await client.query('COMMIT');
+
+      if (typeof dispatchBuyerCallback === 'function') {
+        try {
+          const infoRes = await db.query(
+            `SELECT r.id, r.idempotency_key, r.operator_code, r.mobile_number, r.amount_minor,
+                    u.callback_url, COALESCE(w.balance_minor, 0) AS balance_minor
+             FROM recharge_orders r
+             JOIN users u ON u.id = r.user_id
+             LEFT JOIN wallets w ON w.user_id = r.user_id AND w.currency = 'INR'
+             WHERE r.id = $1 LIMIT 1`,
+            [order.id],
+          );
+          if (infoRes.rowCount > 0 && infoRes.rows[0].callback_url) {
+            const inf = infoRes.rows[0];
+            dispatchBuyerCallback({
+              callbackUrl: inf.callback_url,
+              payload: {
+                status: 'FAILURE',
+                recharge_id: inf.id,
+                txnId: inf.id,
+                ref_id: inf.idempotency_key,
+                refId: inf.idempotency_key,
+                operator: inf.operator_code || '',
+                operatorCode: inf.operator_code || '',
+                operatorId: '',
+                number: inf.mobile_number || '',
+                amount: (Number(inf.amount_minor || 0) / 100).toFixed(2),
+                buyer_margin: '0.00',
+                balance: (Number(inf.balance_minor || 0) / 100).toFixed(2),
+                statuscode: '2',
+                message: reason || 'Failed by Administrator',
+              },
+            }).catch(() => {});
+          }
+        } catch (_) {}
       }
 
-      await client.query('COMMIT');
-      if (order.seller_api_id) {
-        checkAndSuspendSellerApiOnDailyRefund(db, order.seller_api_id).catch(() => {});
-      }
       sendJson(response, 200, { ok: true, message: 'Transaction marked as failed and buyer wallet refunded successfully.' });
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {});
@@ -1821,6 +2252,149 @@ module.exports = function createAdminRechargeReportPage({
     } finally {
       client.release();
     }
+  }
+
+  /**
+   * POST /api/admin/recharge-report/mark-success - Manually approve a pending recharge and credit buyer margin
+   */
+  async function handleMarkSuccess(request, response, input, admin) {
+    const orderId = String(input.orderId || '').trim();
+    const opeIdInput = String(input.opeId || '').trim();
+    const reason = String(input.reason || 'Marked Success by Administrator').trim();
+    if (!orderId) throw httpError('Order ID is required.', 400);
+
+    const client = await db.connect();
+    let finalBalanceMinor = 0n;
+    let marginMinor = 0n;
+    let order = null;
+    let finalOpeId = '';
+
+    try {
+      await client.query('BEGIN');
+      const orderRes = await client.query(
+        `SELECT id, user_id, amount_minor, cost_minor, margin_minor, buyer_margin_percent,
+                operator_code, mobile_number, status, idempotency_key, provider_reference, response_payload
+         FROM recharge_orders
+         WHERE id = $1 FOR UPDATE`,
+        [orderId],
+      );
+      if (!orderRes.rowCount) throw httpError('Transaction not found.', 404);
+      order = orderRes.rows[0];
+
+      const st = String(order.status || '').toLowerCase();
+      if (!['pending', 'processing', 'in_process'].includes(st)) {
+        throw httpError('Only pending transactions can be marked as success.', 400);
+      }
+
+      marginMinor = BigInt(order.margin_minor || '0');
+      const amtMinor = BigInt(order.amount_minor || '0');
+      if (marginMinor === 0n && Number(order.buyer_margin_percent || 0) > 0 && amtMinor > 0n) {
+        marginMinor = BigInt(Math.round(Number(amtMinor) * (Number(order.buyer_margin_percent) / 100.0)));
+        if (marginMinor > amtMinor) marginMinor = amtMinor;
+      }
+
+      const buyerWalletRes = await client.query(
+        "SELECT id, balance_minor FROM wallets WHERE user_id = $1 AND currency = 'INR' FOR UPDATE",
+        [order.user_id],
+      );
+      if (!buyerWalletRes.rowCount) throw httpError('Buyer wallet not found.', 404);
+      const buyerWallet = buyerWalletRes.rows[0];
+      finalBalanceMinor = BigInt(buyerWallet.balance_minor || 0);
+
+      const commCheck = await client.query(
+        'SELECT 1 FROM wallet_entries WHERE (idempotency_key = $1 OR idempotency_key = $2) LIMIT 1',
+        [`rech_comm_${order.idempotency_key}`, `cb_comm_${order.id}`],
+      );
+      if (!commCheck.rowCount && marginMinor > 0n) {
+        finalBalanceMinor += marginMinor;
+        await client.query(
+          'UPDATE wallets SET balance_minor = $1, updated_at = now() WHERE id = $2',
+          [finalBalanceMinor, buyerWallet.id],
+        );
+        await client.query(
+          `INSERT INTO wallet_entries (
+             wallet_id, user_id, amount_minor, entry_type, reference_type, reference_id, idempotency_key, description
+           ) VALUES ($1, $2, $3, 'credit', 'buyer_margin', $4, $5, $6)
+           ON CONFLICT (wallet_id, idempotency_key) DO NOTHING`,
+          [
+            buyerWallet.id,
+            order.user_id,
+            marginMinor,
+            order.id,
+            `cb_comm_${order.id}`,
+            `Manual Success Margin (${order.mobile_number || ''})`,
+          ],
+        );
+      }
+
+      finalOpeId = opeIdInput || order.provider_reference || 'MANUAL SUCCESS';
+      const updatedPayload = typeof order.response_payload === 'object' && order.response_payload !== null
+        ? { ...order.response_payload }
+        : {};
+      updatedPayload.admin_success_by = admin.id;
+      updatedPayload.admin_success_at = new Date().toISOString();
+      updatedPayload.admin_success_reason = reason;
+      updatedPayload.operatorTxnId = finalOpeId;
+
+      await client.query(
+        `UPDATE recharge_orders
+         SET status = 'successful',
+             provider_reference = $1,
+             margin_minor = $2,
+             cost_minor = $3,
+             response_payload = $4::jsonb,
+             updated_at = now()
+         WHERE id = $5`,
+        [
+          finalOpeId,
+          marginMinor,
+          amtMinor > marginMinor ? amtMinor - marginMinor : amtMinor,
+          JSON.stringify(updatedPayload),
+          order.id,
+        ],
+      );
+
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+
+    if (typeof dispatchBuyerCallback === 'function' && order) {
+      try {
+        const uRes = await db.query('SELECT callback_url FROM users WHERE id = $1 LIMIT 1', [order.user_id]);
+        const cbUrl = uRes.rows[0]?.callback_url;
+        if (cbUrl) {
+          const amtNum = Number(order.amount_minor || 0);
+          const pctStr = amtNum > 0 && marginMinor > 0n
+            ? ((Number(marginMinor) / amtNum) * 100).toFixed(2)
+            : Number(order.buyer_margin_percent || 0).toFixed(2);
+          dispatchBuyerCallback({
+            callbackUrl: cbUrl,
+            payload: {
+              status: 'SUCCESS',
+              recharge_id: order.id,
+              txnId: order.id,
+              ref_id: order.idempotency_key,
+              refId: order.idempotency_key,
+              operator: order.operator_code || '',
+              operatorCode: order.operator_code || '',
+              operatorId: finalOpeId,
+              number: order.mobile_number || '',
+              amount: (amtNum / 100).toFixed(2),
+              buyer_margin: pctStr,
+              balance: (Number(finalBalanceMinor) / 100).toFixed(2),
+              statuscode: '0',
+              message: reason || 'Transaction Successful',
+            },
+          }).catch(() => {});
+        }
+      } catch (_) {}
+    }
+
+    sendJson(response, 200, { ok: true, message: 'Pending recharge marked as Success successfully.', opeId: finalOpeId });
   }
 
   /**
@@ -1962,18 +2536,16 @@ module.exports = function createAdminRechargeReportPage({
     if (!orderId) throw httpError('Order ID is required.', 400);
 
     const orderRes = await db.query(
-      `SELECT r.id, r.user_id, r.seller_user_id, r.mobile_number, r.mobile_ciphertext,
+      `SELECT r.id, r.user_id, r.mobile_number, r.mobile_ciphertext,
               r.operator_name, r.operator_code, r.circle_name, r.amount_minor, r.margin_minor,
-              r.cost_minor, r.seller_margin_minor, r.status, r.idempotency_key, r.provider_reference,
+              r.cost_minor, r.status, r.idempotency_key, r.provider_reference,
               r.response_payload, r.with_gst, r.dispute_status, r.dispute_reason, r.dispute_resolution_note,
               r.dispute_created_at, r.dispute_resolved_at,
               r.callback_status, r.callback_response, r.callback_last_sent_at,
               r.created_at, r.updated_at,
-              u_buyer.username AS buyer_username, u_buyer.name AS buyer_name, u_buyer.callback_url AS buyer_callback_url,
-              u_seller.username AS seller_username, u_seller.name AS seller_name
+              u_buyer.username AS buyer_username, u_buyer.name AS buyer_name, u_buyer.callback_url AS buyer_callback_url
        FROM recharge_orders r
        LEFT JOIN users u_buyer ON u_buyer.id = r.user_id
-       LEFT JOIN users u_seller ON u_seller.id = r.seller_user_id
        WHERE r.id::text = $1 OR r.idempotency_key = $1 OR r.provider_reference = $1`,
       [orderId],
     );
@@ -2016,14 +2588,14 @@ module.exports = function createAdminRechargeReportPage({
     const inboundReq = payload.inbound_request || {};
     const routingAttempts = Array.isArray(payload.routing_attempts) ? payload.routing_attempts : [];
     const firstAttempt = routingAttempts[0] || {};
-    const buyerName = row.buyer_name || (row.buyer_username === '9335819686' ? 'Easy Recharge' : (row.buyer_username || 'Buyer'));
-    const buyerUsername = row.buyer_username || '9335819686';
-    const sellerName = row.seller_name || firstAttempt.seller_api_name || (firstAttempt.seller_user_id === '238a2ed5-ed1b-4b62-8b45-b7e58e1c97ad' ? 'Goyal Pay' : (row.seller_username || 'Seller'));
-    const sellerUsername = row.seller_username || 'goyalpay';
+    const buyerName = row.buyer_name || row.buyer_username || 'Buyer';
+    const buyerUsername = row.buyer_username || 'user';
+    const providerName = firstAttempt.api_name || firstAttempt.provider_name || 'Admin Recharge API';
+    const providerUsername = 'admin-api';
 
     const inboundReqUrl = inboundReq.url
-      ? (inboundReq.url.startsWith('http') ? inboundReq.url : `https://exchange.easyrechargesolution.com${inboundReq.url}`)
-      : `https://exchange.easyrechargesolution.com/webservices/api/recharge?username=${row.buyer_username || '****'}&number=${mobile}&operator=${row.operator_code || 'AT'}&amount=${amountFormatted}&ref_id=${row.idempotency_key || '-'}`;
+      ? (inboundReq.url.startsWith('http') ? inboundReq.url : `/webservices/api/recharge${inboundReq.url}`)
+      : `/webservices/api/recharge?username=${row.buyer_username || '****'}&number=${mobile}&operator=${row.operator_code || 'AT'}&amount=${amountFormatted}&ref_id=${row.idempotency_key || '-'}`;
 
     const inboundParams = inboundReq.params || {
       number: mobile,
@@ -2033,26 +2605,17 @@ module.exports = function createAdminRechargeReportPage({
       circle: row.circle_name || 'All',
     };
 
-    let outboundTargetUrl = firstAttempt.target_url || payload.targetUrl;
-    if (!outboundTargetUrl || outboundTargetUrl === 'Internal Stock Router') {
-      outboundTargetUrl = sellerName.toLowerCase().includes('goyal') ? 'https://www.goyalpay.com/webservices/api/recharge' : (payload.targetUrl || 'Seller Gateway');
-    }
+    const outboundTargetUrl = firstAttempt.target_url || payload.targetUrl || 'Admin Recharge Gateway';
+    const outboundRequestData = firstAttempt.request_data || '';
 
-    let outboundRequestData = firstAttempt.request_data;
-    if (!outboundRequestData || outboundRequestData.includes('Member_request_txnid=')) {
-      if (sellerName.toLowerCase().includes('goyal')) {
-        outboundRequestData = `username=9335819686&api_token=****&number=${mobile}&amount=${amountFormatted}&operator=${row.operator_code || 'AT'}&ref_id=${shortRechargeId}`;
-      }
-    }
-
-    const sellerRawResp = typeof firstAttempt.raw_response === 'string'
+    const providerRawResp = typeof firstAttempt.raw_response === 'string'
       ? firstAttempt.raw_response
-      : (firstAttempt.raw_response ? JSON.stringify(firstAttempt.raw_response, null, 2) : (payload.error || payload.message || 'The operation was aborted due to timeout'));
+      : (firstAttempt.raw_response ? JSON.stringify(firstAttempt.raw_response, null, 2) : (payload.error || payload.message || 'No provider response recorded'));
 
     const buyerOutgoingResp = JSON.stringify({
       status: row.status === 'successful' ? 'SUCCESS' : (row.status === 'pending' ? 'PENDING' : 'FAILURE'),
       errorcode: row.status === 'successful' ? '0' : (row.status === 'pending' ? '0' : '160'),
-      message: row.status === 'successful' ? 'Recharge Request Accepted Successfully' : (row.status === 'pending' ? 'Recharge Request Submitted (Pending Provider Status)' : (payload.message || payload.error || 'FAILED- No sellers available for selected margin')),
+      message: row.status === 'successful' ? 'Recharge Request Accepted Successfully' : (row.status === 'pending' ? 'Recharge Request Submitted (Pending Provider Status)' : (payload.message || payload.error || 'Recharge request failed')),
       recharge_id: shortRechargeId,
       ref_id: row.idempotency_key || '',
       operator: row.operator_code || '',
@@ -2067,7 +2630,7 @@ module.exports = function createAdminRechargeReportPage({
     const lifecycle = [
       {
         step: 1,
-        title: `1. Easy Recharge से Request Receive`,
+        title: `1. Request Received from Buyer`,
         party: buyerName,
         party_username: buyerUsername,
         party_role: 'Buyer',
@@ -2082,38 +2645,38 @@ module.exports = function createAdminRechargeReportPage({
       },
       {
         step: 2,
-        title: `2. Goyal Pay को Request Send`,
-        party: sellerName,
-        party_username: sellerUsername,
-        party_role: 'Seller',
+        title: `2. Forwarded to Admin Recharge API`,
+        party: providerName,
+        party_username: providerUsername,
+        party_role: 'Provider API',
         badge: 'badge-info',
         time: formatDateTime(firstAttempt.timestamp || row.request_received_at || row.created_at),
         method: 'GET',
         url: outboundTargetUrl,
         data: outboundRequestData || '-',
-        summary: `Seller: ${sellerName} | API: ${firstAttempt.seller_api_name || 'Goyal'} | Target URL Dispatched`,
+        summary: `API: ${providerName} | Target URL Dispatched`,
         status: 'DISPATCHED',
       },
       {
         step: 3,
-        title: `3. Response from Goyal Pay`,
-        party: sellerName,
-        party_username: sellerUsername,
-        party_role: 'Seller',
+        title: `3. Provider API Response`,
+        party: providerName,
+        party_username: providerUsername,
+        party_role: 'Provider API',
         badge: firstAttempt.status === 'SUCCESS' ? 'badge-success' : (firstAttempt.status === 'PENDING' ? 'badge-warning' : 'badge-danger'),
         time: formatDateTime(new Date(new Date(firstAttempt.timestamp || row.created_at).getTime() + (Number(firstAttempt.latency_ms) || 1000))),
-        latency_ms: firstAttempt.latency_ms || payload.duration_ms || 15009,
-        latency_formatted: ((Number(firstAttempt.latency_ms || payload.duration_ms || 15009)) / 1000).toFixed(1) + 's',
+        latency_ms: firstAttempt.latency_ms || payload.duration_ms || 0,
+        latency_formatted: ((Number(firstAttempt.latency_ms || payload.duration_ms || 0)) / 1000).toFixed(1) + 's',
         status: (firstAttempt.status || (row.status === 'successful' ? 'SUCCESS' : (row.status === 'pending' ? 'PENDING' : 'FAILURE'))).toUpperCase(),
         opt_id: firstAttempt.operator_txnid || row.provider_reference || '',
         supplier_txnid: firstAttempt.supplier_txnid || '',
         url: outboundTargetUrl,
-        data: sellerRawResp,
-        summary: firstAttempt.message || (firstAttempt.status === 'SUCCESS' ? 'Success' : 'The operation was aborted due to timeout (15.0s)'),
+        data: providerRawResp,
+        summary: firstAttempt.message || (firstAttempt.status === 'SUCCESS' ? 'Success' : (payload.error || 'Completed')),
       },
       {
         step: 4,
-        title: `4. Response to Easy Recharge Complete`,
+        title: `4. Final Response to Buyer`,
         party: buyerName,
         party_username: buyerUsername,
         party_role: 'Buyer',
@@ -2178,7 +2741,7 @@ module.exports = function createAdminRechargeReportPage({
           const attReqData = att.request_data || outboundRequestData || '-';
           const attRespData = typeof att.raw_response === 'string'
             ? att.raw_response
-            : (att.raw_response ? JSON.stringify(att.raw_response) : sellerRawResp);
+            : (att.raw_response ? JSON.stringify(att.raw_response) : providerRawResp);
 
           waterfall.push({
             recharge_id: shortRechargeId,
@@ -2201,7 +2764,7 @@ module.exports = function createAdminRechargeReportPage({
           resp_time: formatDateTime(new Date(new Date(firstAttempt.timestamp || row.created_at).getTime() + (Number(firstAttempt.latency_ms) || 1000))),
           url: outboundTargetUrl,
           request_data: outboundRequestData || '-',
-          response_data: sellerRawResp,
+          response_data: providerRawResp,
           status: firstAttempt.status || row.status,
         });
       }
@@ -2240,8 +2803,6 @@ module.exports = function createAdminRechargeReportPage({
         provider_reference: row.provider_reference,
         buyer_username: row.buyer_username,
         buyer_name: row.buyer_name,
-        seller_username: row.seller_username,
-        seller_name: row.seller_name,
         created_at: formatDateTime(row.created_at),
         updated_at: formatDateTime(row.updated_at),
         duration_sec: durationSec,
@@ -2262,7 +2823,7 @@ module.exports = function createAdminRechargeReportPage({
     if (!reason) throw httpError('Dispute reason is required.', 400);
 
     const orderRes = await db.query(
-      'SELECT id, user_id, seller_user_id, status FROM recharge_orders WHERE id = $1',
+      'SELECT id, user_id, status FROM recharge_orders WHERE id = $1',
       [orderId],
     );
     if (!orderRes.rowCount) throw httpError('Transaction not found.', 404);
@@ -2278,19 +2839,11 @@ module.exports = function createAdminRechargeReportPage({
 
     await db.query(
       `INSERT INTO recharge_disputes (
-         order_id, buyer_id, seller_id, dispute_code, reason, status, created_at, updated_at
-       ) VALUES ($1, $2, $3, $4, $5, 'pending', now(), now())
+         order_id, buyer_id, dispute_code, reason, status, created_at, updated_at
+       ) VALUES ($1, $2, $3, $4, 'pending', now(), now())
        ON CONFLICT DO NOTHING`,
-      [order.id, order.user_id, order.seller_user_id, dispCode, reason],
+      [order.id, order.user_id, dispCode, reason],
     ).catch(() => {});
-
-    if (order.seller_user_id) {
-      await holdDisputeLien(db, {
-        orderId: order.id,
-        sellerId: order.seller_user_id,
-        rechargeAmountMinor: order.amount_minor,
-      }).catch(() => {});
-    }
 
     sendJson(response, 200, { ok: true, message: 'Dispute recorded successfully.', disputeCode: dispCode });
   }
@@ -2298,9 +2851,11 @@ module.exports = function createAdminRechargeReportPage({
   return {
     sendAdminRechargeReportPage,
     sendAdminPendingRechargeReportPage,
+    handleGetPendingRechargeData,
     sendAdminLiveRechargeReportPage,
     handleGetLiveRechargeData,
     handleMarkFailed,
+    handleMarkSuccess,
     handleUpdateOpeId,
     handleResendCallback,
     handleGetLog,

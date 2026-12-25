@@ -94,7 +94,7 @@ module.exports = function createAdminNotificationsPage({ db }) {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Notification Settings - Exchange Admin</title>
+  <title>Notification Settings - Admin Panel</title>
   <link rel="stylesheet" href="/assets/plugins/bootstrap/css/bootstrap.css">
   <link rel="stylesheet" href="/assets/css/style.css">
   <link rel="stylesheet" href="/assets/css/dark.css">

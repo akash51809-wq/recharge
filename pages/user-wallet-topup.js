@@ -6,15 +6,12 @@ const path = require('node:path');
 const { escapeHtml, useFullWidthContainers } = require('../lib/page-utils');
 const { USER_PANEL_MENU, renderUserNavigation } = require('../config/user-panel-menu');
 const { addPanelChrome } = require('../lib/panel-chrome');
-const { getWalletMode } = require('../lib/wallet-helper');
 const { getClientAmountWordsHelperScript } = require('../lib/amount-words');
 
 module.exports = function createPageModule({ db, formatMinorUnits, getGeneralSettings }) {
 async function sendWalletTopupRequestPage(user, response) {
   const userName = escapeHtml(user.name);
   const userId = escapeHtml(user.username);
-  const walletMode = await getWalletMode(db);
-  const isSeparate = (walletMode === 'separate');
 
   const genSettings = typeof getGeneralSettings === 'function' ? await getGeneralSettings() : {};
   const isMinFundEnabled = Boolean(genSettings.fundRequestMinAmountEnabled);
@@ -42,7 +39,7 @@ async function sendWalletTopupRequestPage(user, response) {
     [user.id],
   );
 
-  const navigationHtml = renderUserNavigation(walletMode, '/fund/wallet-topup-request');
+  const navigationHtml = renderUserNavigation('single', '/fund/wallet-topup-request');
 
   const statusLabels = { pending: 'Pending', approved: 'Approved', rejected: 'Rejected' };
   const historyRows = requests.rows.map((request) => {
@@ -98,7 +95,7 @@ async function sendWalletTopupRequestPage(user, response) {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Wallet Topup Request - Exchange</title>
+  <title>Wallet Topup Request - User Panel</title>
   <link rel="icon" type="image/x-icon" href="/api/favicon">
   <link rel="stylesheet" href="/assets/plugins/bootstrap/css/bootstrap.css">
   <link rel="stylesheet" href="/assets/css/style.css">
@@ -133,12 +130,6 @@ async function sendWalletTopupRequestPage(user, response) {
             </button>
           </div>
         </div>
-
-        ${isSeparate ? `
-        <div class="alert alert-info border-0 shadow-sm d-flex align-items-center mb-3" style="background: #eff6ff; border-left: 4px solid #2563eb !important;">
-          <i class="fa fa-info-circle text-primary mr-2" style="font-size: 18px;"></i>
-          <span class="fs-13"><strong>Dual Wallet Active:</strong> Approved fund requests are credited directly to your <strong>Buyer Wallet</strong> for mobile/DTH recharge purchases.</span>
-        </div>` : ''}
 
         <section class="card mb-4 shadow-sm">
           <div class="card-header bg-white border-bottom">

@@ -59,14 +59,14 @@ describe('Margin Calculator Tests', () => {
     };
 
     const res = await calculateTransactionMargin(mockDb, '11111111-1111-4111-8111-111111111111', {
-      side: 'sell',
+      side: 'buy',
       operatorId: '22222222-2222-4222-8222-222222222222',
       amountMinor: 5000,
       circleName: 'Mumbai',
       roffer: false,
     });
 
-    assert.strictEqual(res.side, 'sell');
+    assert.strictEqual(res.side, 'buy');
     assert.strictEqual(res.settingId, null);
     assert.strictEqual(res.commissionMinor, '0');
     assert.strictEqual(res.commissionPercent, '0');

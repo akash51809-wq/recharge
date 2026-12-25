@@ -292,7 +292,7 @@ module.exports = function createAdminIncomingSmsPage({
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Incoming SMS Analytics &amp; Auto-Credit - Exchange Admin</title>
+  <title>Incoming SMS Analytics &amp; Auto-Credit - Admin Panel</title>
   <link rel="stylesheet" href="/assets/plugins/bootstrap/css/bootstrap.css">
   <link rel="stylesheet" href="/assets/css/style.css">
   <link rel="stylesheet" href="/assets/css/dark.css">

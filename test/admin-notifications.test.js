@@ -10,9 +10,9 @@ const {
 } = require('../lib/notification-service');
 const createAdminNotificationsPage = require('../pages/admin-notifications');
 
-test('Admin Notifications - 18 Templates Specification and Keywords', async (t) => {
-  await t.test('has exactly 18 default notification events', () => {
-    assert.equal(DEFAULT_NOTIFICATION_TEMPLATES.length, 18);
+test('Admin Notifications - 11 Templates Specification and Keywords', async (t) => {
+  await t.test('has exactly 11 default notification events', () => {
+    assert.equal(DEFAULT_NOTIFICATION_TEMPLATES.length, 11);
   });
 
   const expectedKeys = [
@@ -26,17 +26,10 @@ test('Admin Notifications - 18 Templates Specification and Keywords', async (t) 
     'add_wallet_request_user',
     'add_wallet_request_admin',
     'wallet_approved_rejected_user',
-    'redeem_wallet_request_user',
-    'redeem_wallet_request_admin',
-    'redeem_approved_rejected_user',
-    'pending_recharge_seller',
-    'pending_complaint_seller',
     'api_low_balance_user',
-    'bank_approved_redeem',
-    'seller_api_auto_disabled',
   ];
 
-  await t.test('contains all 18 required event keys in order', () => {
+  await t.test('contains all 11 required event keys in order', () => {
     const keys = DEFAULT_NOTIFICATION_TEMPLATES.map(t => t.event_key);
     assert.deepEqual(keys, expectedKeys);
   });
@@ -44,10 +37,10 @@ test('Admin Notifications - 18 Templates Specification and Keywords', async (t) 
   await t.test('recipient types are correctly set for user vs admin alerts', () => {
     const adminAlerts = DEFAULT_NOTIFICATION_TEMPLATES.filter(t => t.recipient_type === 'admin');
     const adminKeys = adminAlerts.map(t => t.event_key);
-    assert.deepEqual(adminKeys, ['add_wallet_request_admin', 'redeem_wallet_request_admin']);
+    assert.deepEqual(adminKeys, ['add_wallet_request_admin']);
 
     const userEvents = DEFAULT_NOTIFICATION_TEMPLATES.filter(t => t.recipient_type === 'user');
-    assert.equal(userEvents.length, 16);
+    assert.equal(userEvents.length, 10);
   });
 
   await t.test('each event has scoped keywords relevant to its purpose', () => {
@@ -62,18 +55,9 @@ test('Admin Notifications - 18 Templates Specification and Keywords', async (t) 
     assert.ok(byKey.add_wallet_request_admin.allowed_keywords.includes('utr'));
     assert.ok(!byKey.signup_otp.allowed_keywords.includes('admin_url'));
 
-    // Seller complaints and disputes
-    assert.ok(byKey.pending_complaint_seller.allowed_keywords.includes('reason'));
-    assert.ok(byKey.pending_complaint_seller.allowed_keywords.includes('complaint_id'));
-
     // Low balance
     assert.ok(byKey.api_low_balance_user.allowed_keywords.includes('threshold_amount'));
     assert.ok(byKey.api_low_balance_user.allowed_keywords.includes('topup_url'));
-
-    // Seller API Auto Disabled
-    assert.ok(byKey.seller_api_auto_disabled.allowed_keywords.includes('seller_name'));
-    assert.ok(byKey.seller_api_auto_disabled.allowed_keywords.includes('api_name'));
-    assert.ok(byKey.seller_api_auto_disabled.allowed_keywords.includes('reason'));
   });
 
   await t.test('whatsapp and email channels are enabled by default, sms disabled by default with max 160-char SMS lock', () => {
@@ -122,10 +106,10 @@ test('Admin Notifications - Database Seeding', async () => {
   };
 
   await seedNotificationTemplates(mockDb);
-  assert.equal(insertedRows.length, 18);
+  assert.equal(insertedRows.length, 11);
   assert.equal(insertedRows[0][0], 'signup_otp');
-  assert.equal(insertedRows[16][0], 'bank_approved_redeem');
-  assert.equal(insertedRows[17][0], 'seller_api_auto_disabled');
+  assert.equal(insertedRows[9][0], 'wallet_approved_rejected_user');
+  assert.equal(insertedRows[10][0], 'api_low_balance_user');
 });
 
 test('Admin Notifications - Page Component Rendering', async () => {
@@ -158,7 +142,7 @@ test('Admin Notifications - Page Component Rendering', async () => {
   assert.ok(responseBody.includes('CONTENT'));
   assert.ok(responseBody.includes('notificationsTable'));
   assert.ok(responseBody.includes('signup_otp'));
-  assert.ok(responseBody.includes('bank_approved_redeem'));
+  assert.ok(responseBody.includes('add_wallet_request_admin'));
   assert.ok(responseBody.includes('Allowed Event Keywords'));
   assert.ok(responseBody.includes('Simulated Live Preview'));
   assert.ok(responseBody.includes('/api/admin/settings/notifications/toggle'));
@@ -240,25 +224,21 @@ test('Admin Notifications - High-level Event Dispatcher', async (t) => {
     assert.equal(res.email.disabled, true);
   });
 
-  await t.test('dispatches seller_api_auto_disabled event with reason and api_name', async () => {
-    let capturedMobile = null;
-    let capturedEmail = null;
-    let capturedMsg = null;
-
+  await t.test('dispatches wallet_approved_rejected_user event with status and remarks', async () => {
     const mockDb = {
-      query: async (sql, params) => {
+      query: async (sql) => {
         if (sql.includes('FROM admin_notification_templates WHERE event_key = $1')) {
           return {
             rowCount: 1,
             rows: [{
-              event_key: 'seller_api_auto_disabled',
-              title: 'Seller API Auto-Disabled Alert',
+              event_key: 'wallet_approved_rejected_user',
+              title: 'Wallet Request Status',
               recipient_type: 'user',
               whatsapp_enabled: true,
               email_enabled: true,
-              whatsapp_template: 'Alert to Seller {{seller_name}}: Your Seller API "{{api_name}}" has been marked INACTIVE. Reason: {{reason}}.',
-              email_subject: 'Alert: Seller API Inactive - {{api_name}}',
-              email_template: 'Dear {{seller_name}},\n\nYour API "{{api_name}}" is disabled: {{reason}}',
+              whatsapp_template: 'Hi {{name}}, your wallet deposit request of ₹{{amount}} has been {{status}}. Remarks: {{remarks}}.',
+              email_subject: 'Wallet Request {{status}} - ₹{{amount}}',
+              email_template: 'Dear {{name}},\n\nYour wallet request of ₹{{amount}} was {{status}}: {{remarks}}',
             }],
           };
         }
@@ -289,19 +269,19 @@ test('Admin Notifications - High-level Event Dispatcher', async (t) => {
       decryptServiceConfig: () => ({
         apiUrl: 'https://wa.gateway/send?to=[MOBILE]&msg=[MESSAGE]',
       }),
-      eventKey: 'seller_api_auto_disabled',
+      eventKey: 'wallet_approved_rejected_user',
       params: {
-        seller_name: 'FastPay',
-        api_name: 'Ivan Route',
-        reason: '5 consecutive failed transactions reached',
-        date_time: '26-Oct-2026 08:00 PM',
+        name: 'FastPay Buyer',
+        amount: '500.00',
+        status: 'APPROVED',
+        remarks: 'Verified bank transfer',
       },
       recipientMobile: '9876543210',
-      recipientEmail: 'seller@example.com',
+      recipientEmail: 'buyer@example.com',
     });
 
     assert.equal(res.ok, true);
-    assert.equal(res.eventKey, 'seller_api_auto_disabled');
+    assert.equal(res.eventKey, 'wallet_approved_rejected_user');
     assert.ok(res.whatsapp !== null);
   });
 

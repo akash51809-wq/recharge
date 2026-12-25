@@ -14,17 +14,17 @@ const { ADMIN_PANEL_MENU, renderAdminNavigation } = require('../config/admin-pan
 const createAdminIncomingSmsPage = require('../pages/admin-incoming-sms');
 const createAdminServiceSettingsPage = require('../pages/admin-service-settings');
 
-test('Admin Navigation Menu - Incoming SMS Log in Reports Submenu', () => {
+test('Admin Navigation Menu - Reports Submenu Items', () => {
   const reportsMenu = ADMIN_PANEL_MENU.find(m => m.label === 'Reports');
   assert.ok(reportsMenu, 'Reports menu must exist');
 
-  const incomingItem = reportsMenu.items.find(i => i.path === '/admin/reports/incoming-sms');
-  assert.ok(incomingItem, 'Incoming SMS Log must be present in Reports menu');
-  assert.equal(incomingItem.label, 'Incoming SMS Log');
+  const liveItem = reportsMenu.items.find(i => i.path === '/admin/reports/live-recharge');
+  assert.ok(liveItem, 'Live Recharge Report must be present in Reports menu');
+  assert.equal(liveItem.label, 'Live Recharge Report');
 
-  const navHtml = renderAdminNavigation('/admin/reports/incoming-sms');
-  assert.ok(navHtml.includes('/admin/reports/incoming-sms'));
-  assert.ok(navHtml.includes('Incoming SMS Log'));
+  const navHtml = renderAdminNavigation('/admin/reports/live-recharge');
+  assert.ok(navHtml.includes('/admin/reports/live-recharge'));
+  assert.ok(navHtml.includes('Live Recharge Report'));
 });
 
 test('SMS Parser - Bank Credit SMS Parsing across Indian Banks', () => {

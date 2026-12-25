@@ -3,7 +3,7 @@
 const { escapeHtml, useFullWidthContainers } = require('../lib/page-utils');
 const { renderUserNavigation } = require('../config/user-panel-menu');
 const { addPanelChrome } = require('../lib/panel-chrome');
-const { getSellerAvailableBalances } = require('../lib/wallet-helper');
+const { getUserWalletData } = require('../lib/wallet-helper');
 
 module.exports = function createPageModule({ db, adminUiRoot }) {
   function formatRupees(minorValue) {
@@ -31,28 +31,13 @@ module.exports = function createPageModule({ db, adminUiRoot }) {
   }
 
   async function sendUserDashboard(user, response) {
-    // 1. Fetch wallet balances and policies (Single vs Separate, Lean Balance)
-    const balanceData = await getSellerAvailableBalances(db, user.id);
-    const walletMode = balanceData.walletMode || 'single';
-    const isSeparate = (walletMode === 'separate');
-
+    // 1. Fetch single unified wallet balance
+    const balanceData = await getUserWalletData(db, user.id);
     const totalBal = balanceData.formatted.totalBalance;
-    const buyerBal = balanceData.formatted.buyerBalance;
-    const sellerBal = balanceData.formatted.sellerBalance;
-    const activeLien = balanceData.formatted.activeLien;
-    const activeLienMinor = balanceData.activeLienMinor;
-    const heldExchangeBal = balanceData.formatted.heldForExchange;
-    const heldExchangeMinor = balanceData.heldForExchangeMinor;
-    const availableRedeem = balanceData.formatted.availableForRedeem;
-    const availableExchange = balanceData.formatted.availableForExchange;
-
-    // Available usable balance in single wallet mode = Total - Lien
-    const totalMinor = BigInt(balanceData.totalBalanceMinor || 0);
-    const usableSingleMinor = totalMinor > activeLienMinor ? totalMinor - activeLienMinor : 0n;
-    const usableSingleRupees = formatRupees(usableSingleMinor);
+    const totalMinor = BigInt(balanceData.balanceMinor || 0);
 
     // 2. Fetch news ticker, banner, and popup settings from website_settings
-    let newsTickerText = 'Welcome to Exchange Multi-Recharge Trading Platform! Fast execution, automated stock swapping, and 24x7 real-time settlement. Keep your wallet balance updated for uninterrupted recharge transactions.';
+    let newsTickerText = 'Welcome to Easy Recharge Solution! Fast execution, smart API routing, and 24x7 real-time settlement. Keep your wallet balance updated for uninterrupted recharge transactions.';
     let newsTickerEnabled = true;
     let dashboardBannerEnabled = true;
     let dashboardBannerSrc = '/api/dashboard-banner';
@@ -112,17 +97,12 @@ module.exports = function createPageModule({ db, adminUiRoot }) {
       }
     } catch (_) {}
 
-    // 3. Fetch KPI metrics in parallel (Today Purchase, Today Sales, Today Disputes, Pending Orders, Topups, Redeems, Operator Summaries)
+    // 3. Fetch KPI metrics in parallel (Today Purchase, Today Disputes, Pending Orders, Topups, Operator Summary)
     const [
       todayPurchaseRes,
-      todaySalesRes,
       todayPurchaseDisputeRes,
-      todaySalesDisputeRes,
       pendingPurchaseRes,
-      pendingSalesRes,
       todayTopupRes,
-      todayRedeemRes,
-      todayOperatorSalesRes,
       todayOperatorPurchaseRes,
       recentTxnsRes,
     ] = await Promise.all([
@@ -138,19 +118,7 @@ module.exports = function createPageModule({ db, adminUiRoot }) {
           AND (created_at AT TIME ZONE 'Asia/Kolkata')::date = (now() AT TIME ZONE 'Asia/Kolkata')::date
       `, [user.id]).catch(() => ({ rows: [{}] })),
 
-      // B. Today Sales (Seller: seller_user_id = user.id)
-      db.query(`
-        SELECT
-          COUNT(*) AS total_count,
-          COALESCE(SUM(amount_minor), 0) AS total_val,
-          COUNT(*) FILTER (WHERE status = 'successful') AS success_count,
-          COALESCE(SUM(amount_minor) FILTER (WHERE status = 'successful'), 0) AS success_val
-        FROM recharge_orders
-        WHERE seller_user_id = $1
-          AND (created_at AT TIME ZONE 'Asia/Kolkata')::date = (now() AT TIME ZONE 'Asia/Kolkata')::date
-      `, [user.id]).catch(() => ({ rows: [{}] })),
-
-      // C. Today Purchase Dispute (Buyer disputes raised today)
+      // B. Today Purchase Dispute (Buyer disputes raised today)
       db.query(`
         SELECT
           COUNT(*) AS count,
@@ -161,18 +129,7 @@ module.exports = function createPageModule({ db, adminUiRoot }) {
           AND (COALESCE(dispute_created_at, created_at) AT TIME ZONE 'Asia/Kolkata')::date = (now() AT TIME ZONE 'Asia/Kolkata')::date
       `, [user.id]).catch(() => ({ rows: [{}] })),
 
-      // D. Today Sales Dispute (Seller disputes received today)
-      db.query(`
-        SELECT
-          COUNT(*) AS count,
-          COALESCE(SUM(amount_minor), 0) AS val
-        FROM recharge_orders
-        WHERE seller_user_id = $1
-          AND dispute_status IN ('pending', 'accepted', 'rejected')
-          AND (COALESCE(dispute_created_at, created_at) AT TIME ZONE 'Asia/Kolkata')::date = (now() AT TIME ZONE 'Asia/Kolkata')::date
-      `, [user.id]).catch(() => ({ rows: [{}] })),
-
-      // E. Pending Purchase (Buyer: status in ('pending', 'processing'))
+      // C. Pending Purchase (Buyer: status in ('pending', 'processing'))
       db.query(`
         SELECT
           COUNT(*) AS count,
@@ -182,17 +139,7 @@ module.exports = function createPageModule({ db, adminUiRoot }) {
           AND status IN ('pending', 'processing')
       `, [user.id]).catch(() => ({ rows: [{}] })),
 
-      // F. Pending Sales (Seller: status in ('pending', 'processing'))
-      db.query(`
-        SELECT
-          COUNT(*) AS count,
-          COALESCE(SUM(amount_minor), 0) AS val
-        FROM recharge_orders
-        WHERE seller_user_id = $1
-          AND status IN ('pending', 'processing')
-      `, [user.id]).catch(() => ({ rows: [{}] })),
-
-      // G. Today Wallet Topup Requests (Approved or Total placed today)
+      // D. Today Wallet Topup Requests (Approved or Total placed today)
       db.query(`
         SELECT
           COUNT(*) AS total_count,
@@ -204,35 +151,7 @@ module.exports = function createPageModule({ db, adminUiRoot }) {
           AND (created_at AT TIME ZONE 'Asia/Kolkata')::date = (now() AT TIME ZONE 'Asia/Kolkata')::date
       `, [user.id]).catch(() => ({ rows: [{}] })),
 
-      // H. Today Wallet Redeem Requests (Success, Pending, or Total placed today)
-      db.query(`
-        SELECT
-          COUNT(*) AS total_count,
-          COALESCE(SUM(amount_minor), 0) AS total_val,
-          COUNT(*) FILTER (WHERE status IN ('success', 'pending')) AS active_count,
-          COALESCE(SUM(amount_minor) FILTER (WHERE status IN ('success', 'pending')), 0) AS active_val
-        FROM payout_requests
-        WHERE user_id = $1
-          AND (created_at AT TIME ZONE 'Asia/Kolkata')::date = (now() AT TIME ZONE 'Asia/Kolkata')::date
-      `, [user.id]).catch(() => ({ rows: [{}] })),
-
-      // I. Today Sales Summary Operator Wise (Seller)
-      db.query(`
-        SELECT
-          COALESCE(o.operator_name, r.operator_name, 'Other') AS op_name,
-          COUNT(*)::int AS txn_count,
-          COALESCE(SUM(r.amount_minor), 0)::bigint AS amount_minor,
-          COALESCE(SUM(r.seller_margin_minor), 0)::bigint AS margin_minor
-        FROM recharge_orders r
-        LEFT JOIN operator_definitions o ON o.id = r.operator_id
-        WHERE r.seller_user_id = $1
-          AND r.status = 'successful'
-          AND (r.created_at AT TIME ZONE 'Asia/Kolkata')::date = (now() AT TIME ZONE 'Asia/Kolkata')::date
-        GROUP BY COALESCE(o.operator_name, r.operator_name, 'Other')
-        ORDER BY amount_minor DESC, txn_count DESC
-      `, [user.id]).catch(() => ({ rows: [] })),
-
-      // J. Today Purchase Summary Operator Wise (Buyer)
+      // E. Today Purchase Summary Operator Wise (Buyer)
       db.query(`
         SELECT
           COALESCE(o.operator_name, r.operator_name, 'Other') AS op_name,
@@ -248,13 +167,13 @@ module.exports = function createPageModule({ db, adminUiRoot }) {
         ORDER BY amount_minor DESC, txn_count DESC
       `, [user.id]).catch(() => ({ rows: [] })),
 
-      // K. Recent 6 transactions for this user (Buy or Sell)
+      // F. Recent 6 purchase transactions for this user
       db.query(`
         SELECT r.id, r.mobile_number, r.operator_name, r.circle_name, r.amount_minor,
                r.status, r.provider_reference, r.idempotency_key, r.created_at,
-               (CASE WHEN r.user_id = $1 THEN 'Purchase' ELSE 'Sale' END) AS txn_role
+               'Purchase' AS txn_role
         FROM recharge_orders r
-        WHERE r.user_id = $1 OR r.seller_user_id = $1
+        WHERE r.user_id = $1
         ORDER BY r.created_at DESC
         LIMIT 6
       `, [user.id]).catch(() => ({ rows: [] })),
@@ -265,72 +184,20 @@ module.exports = function createPageModule({ db, adminUiRoot }) {
     const todayBuyCount = Number(tBuyRow.success_count ?? tBuyRow.total_count ?? 0);
     const todayBuyVal = formatRupees(tBuyRow.success_val ?? tBuyRow.total_val ?? 0);
 
-    // Parse Today Sales
-    const tSellRow = todaySalesRes.rows[0] || {};
-    const todaySellCount = Number(tSellRow.success_count ?? tSellRow.total_count ?? 0);
-    const todaySellVal = formatRupees(tSellRow.success_val ?? tSellRow.total_val ?? 0);
-
     // Parse Today Purchase Dispute
     const tBuyDispRow = todayPurchaseDisputeRes.rows[0] || {};
     const todayBuyDispCount = Number(tBuyDispRow.count || 0);
     const todayBuyDispVal = formatRupees(tBuyDispRow.val || 0);
-
-    // Parse Today Sales Dispute
-    const tSellDispRow = todaySalesDisputeRes.rows[0] || {};
-    const todaySellDispCount = Number(tSellDispRow.count || 0);
-    const todaySellDispVal = formatRupees(tSellDispRow.val || 0);
 
     // Parse Pending Purchase
     const pBuyRow = pendingPurchaseRes.rows[0] || {};
     const pendingBuyCount = Number(pBuyRow.count || 0);
     const pendingBuyVal = formatRupees(pBuyRow.val || 0);
 
-    // Parse Pending Sales
-    const pSellRow = pendingSalesRes.rows[0] || {};
-    const pendingSellCount = Number(pSellRow.count || 0);
-    const pendingSellVal = formatRupees(pSellRow.val || 0);
-
     // Parse Today Topup
     const topupRow = todayTopupRes.rows[0] || {};
     const todayTopupCount = Number(topupRow.approved_count || topupRow.total_count || 0);
     const todayTopupVal = formatRupees(topupRow.approved_val || topupRow.total_val || 0);
-
-    // Parse Today Redeem
-    const redeemRow = todayRedeemRes.rows[0] || {};
-    const todayRedeemCount = Number(redeemRow.active_count || redeemRow.total_count || 0);
-    const todayRedeemVal = formatRupees(redeemRow.active_val || redeemRow.total_val || 0);
-
-    // Build Today Sales Summary Operator Wise Table
-    const salesOpRows = todayOperatorSalesRes.rows || [];
-    let salesTotalTxns = 0;
-    let salesTotalAmountMinor = 0n;
-    let salesTotalMarginMinor = 0n;
-
-    for (const row of salesOpRows) {
-      salesTotalTxns += Number(row.txn_count || 0);
-      salesTotalAmountMinor += BigInt(row.amount_minor || 0);
-      salesTotalMarginMinor += BigInt(row.margin_minor || 0);
-    }
-    const salesOverallAvgMargin = salesTotalAmountMinor > 0n
-      ? `${(Number(salesTotalMarginMinor * 10000n / salesTotalAmountMinor) / 100).toFixed(2)}%`
-      : '0.00%';
-
-    const salesOpRowsHtml = salesOpRows.length > 0
-      ? salesOpRows.map((r, idx) => {
-        const amt = BigInt(r.amount_minor || 0);
-        const mgn = BigInt(r.margin_minor || 0);
-        const pct = amt > 0n ? `${(Number(mgn * 10000n / amt) / 100).toFixed(2)}%` : '0.00%';
-        return `
-          <tr>
-            <td class="text-center font-weight-bold text-muted">${idx + 1}</td>
-            <td class="font-weight-bold text-dark">${escapeHtml(r.op_name || 'Operator')}</td>
-            <td class="text-center"><span class="badge badge-light border font-weight-bold">${Number(r.txn_count || 0)}</span></td>
-            <td class="text-right font-weight-bold text-success font-monospace">₹${formatRupees(amt)}</td>
-            <td class="text-right font-weight-bold text-primary font-monospace">${pct}</td>
-          </tr>
-        `;
-      }).join('')
-      : `<tr><td colspan="5" class="text-center py-3 text-muted"><i class="fa fa-chart-line mb-1 d-block opacity-50"></i>No sales transactions completed today.</td></tr>`;
 
     // Build Today Purchase Summary Operator Wise Table
     const purchaseOpRows = todayOperatorPurchaseRes.rows || [];
@@ -401,14 +268,12 @@ module.exports = function createPageModule({ db, adminUiRoot }) {
       : `<tr><td colspan="7" class="text-center py-4 text-muted"><i class="fa fa-inbox mb-2 d-block" style="font-size:24px;"></i>No transactions recorded yet today.</td></tr>`;
 
     // 4. Build Complete Page HTML
-    const navigationHtml = renderUserNavigation(walletMode, '/dashboard');
-
     const html = `<!DOCTYPE html>
 <html lang="en" dir="ltr">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>User Dashboard - Exchange Recharge Platform</title>
+  <title>User Dashboard - API User Panel</title>
   <link rel="icon" type="image/x-icon" href="/api/favicon">
   ${dashboardBannerEnabled ? `<link rel="preload" as="image" href="${dashboardBannerSrc.startsWith('data:') ? dashboardBannerSrc : '/api/dashboard-banner'}">` : ''}
   <link rel="stylesheet" href="/assets/plugins/bootstrap/css/bootstrap.css">
@@ -725,192 +590,115 @@ module.exports = function createPageModule({ db, adminUiRoot }) {
     .shortcut-pill-btn i {
       font-size: 16px;
     }
+
+    /* Dashboard theme override: exact admin 3D/frosted visual system */
+    body {
+      --admin-bg: linear-gradient(135deg, #edf4fb 0%, #f6f9fd 48%, #eaf2fb 100%);
+      --admin-ink: #0f2942;
+      --admin-muted: #5b7087;
+      --admin-cyan: #0284c7;
+      --admin-cyan-soft: #e0f2fe;
+      --admin-card: linear-gradient(155deg, rgba(255,255,255,.96), rgba(242,248,254,.92));
+      --admin-shadow: 0 12px 26px -10px rgba(24,58,102,.16), 0 3px 8px -2px rgba(24,58,102,.08), inset 0 1px 1px rgba(255,255,255,.98);
+      background: var(--admin-bg) !important;
+      color: var(--admin-ink) !important;
+      font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+    }
+    .user-dashboard-container { padding: 4px 8px 8px; }
+    .user-dashboard-container h2 { color: var(--admin-ink) !important; font-size: 21px; }
+    .user-dashboard-container > .d-flex.justify-content-between.align-items-center { min-height: 52px; margin-bottom: 9px !important; }
+    .user-dashboard-container > .d-flex.justify-content-between.align-items-center p { color: var(--admin-muted) !important; }
+    .user-dashboard-container .mb-4 { margin-bottom: 9px !important; }
+    .user-dashboard-container .mb-3 { margin-bottom: 7px !important; }
+    .user-dashboard-banner-container { height: 72px !important; max-height: 72px !important; border-radius: 10px; border: 1px solid rgba(255,255,255,.95); box-shadow: var(--admin-shadow); margin-bottom: 6px !important; }
+    .user-dashboard-banner-img { height: 72px !important; max-height: 72px !important; border-radius: 10px !important; }
+    .user-news-ticker-strip { height: 34px; line-height: 34px; margin-bottom: 9px; border: 1px solid rgba(255,255,255,.95); border-radius: 8px; background: rgba(255,255,255,.82); box-shadow: 0 5px 14px rgba(24,58,102,.06); }
+    .news-badge { height: 22px; line-height: 18px; border-radius: 6px; background: linear-gradient(145deg,#f87171,#e34e58); box-shadow: 0 4px 10px rgba(227,78,88,.18); }
+    .news-marquee-content { color: var(--admin-muted); }
+    .top-wallet-card,
+    .kpi-stat-card,
+    .card { background: var(--admin-card) !important; border: 1px solid rgba(255,255,255,.92) !important; border-radius: 10px !important; box-shadow: var(--admin-shadow) !important; }
+    .top-wallet-card { min-height: 88px; padding: 10px 14px; }
+    .wallet-card-bg-single { background: linear-gradient(145deg,#e0f2fe,#cce7fc) !important; color: var(--admin-ink) !important; border: 1px solid #bae6fd !important; }
+    .wallet-card-bg-single .badge,
+    .wallet-card-bg-single .btn-light { background: rgba(255,255,255,.88) !important; color: #0369a1 !important; border: 1px solid rgba(186,230,253,.95) !important; }
+    .wallet-card-bg-single .btn-outline-light { color: #0369a1 !important; border-color: #7dd3fc !important; }
+    .wallet-card-bg-single [style*="rgba(255,255,255"] { border-top-color: rgba(3,105,161,.12) !important; }
+    .wallet-amount-lg { font-size: 27px; color: var(--admin-ink); letter-spacing: 0; margin: 5px 0; }
+    .wallet-card-watermark { color: #0284c7; }
+    .kpi-stat-card { min-height: 82px; padding: 8px 10px; border-top-width: 3px !important; border-radius:15px!important; box-shadow:0 12px 26px -10px rgba(24,58,102,.16),0 3px 8px -2px rgba(24,58,102,.08),inset 0 1px 1px rgba(255,255,255,.98)!important; }
+    .kpi-card-today-purchase { border-top-color: #0284c7 !important; }
+    .kpi-card-today-sales { border-top-color: #22a699 !important; }
+    .kpi-card-today-purchase-disp { border-top-color: #e5a84b !important; }
+    .kpi-card-today-sales-disp { border-top-color: #e34e58 !important; }
+    .kpi-card-pending-purchase { border-top-color: #38bdf8 !important; }
+    .kpi-card-pending-sales { border-top-color: #8b78d7 !important; }
+    .kpi-card-today-topup { border-top-color: #169b8a !important; }
+    .kpi-card-today-redeem { border-top-color: #607dc6 !important; }
+    .kpi-header { margin-bottom: 3px; }
+    .kpi-stat-card:hover { transform:translateY(-2px); box-shadow:0 16px 32px -10px rgba(24,58,102,.22),0 6px 14px -3px rgba(24,58,102,.10)!important; }
+    .kpi-body { margin-bottom: 3px; }
+
+    .kpi-title { color: var(--admin-muted); font-size: 11.5px; }
+    .kpi-icon-bubble { width: 34px; height: 34px; border-radius: 9px; background: #e0f2fe; color: #0284c7; }
+    .kpi-val-number { font-size: 18px; color: var(--admin-ink); }
+    .kpi-count-pill { border-radius: 6px; font-size: 11px; }
+    .kpi-footer-link { color: var(--admin-muted); border-top-color: rgba(193,210,228,.55); padding-top: 7px; }
+    .kpi-footer-link:hover { color: #0284c7; }
+    .shortcut-pill-btn { min-height: 42px; border-radius: 8px; border: 1px solid rgba(255,255,255,.92); background: var(--admin-card); color: var(--admin-ink); box-shadow: 0 5px 12px rgba(24,58,102,.08); }
+    .shortcut-pill-btn:hover { background: #e0f2fe; color: #0369a1; border-color: #bae6fd; box-shadow: 0 8px 16px rgba(14,165,233,.14); }
+    .btn-primary { background: linear-gradient(145deg,#38bdf8,#0284c7) !important; border: 1px solid #0284c7 !important; border-radius: 6px; box-shadow: 0 5px 12px rgba(14,165,233,.18); }
+    .btn-outline-secondary { background: rgba(255,255,255,.82) !important; color: #475d75 !important; border: 1px solid #cbd5e1 !important; border-radius: 6px; }
+    .table { margin-bottom: 0; color: var(--admin-ink); }
+    .table thead th { background: #eef6fd; color: #3e5a73; border-color: #dbe8f4; font-size: 11.5px; }
+    .table tbody td { border-color: #edf2f7; font-size: 12.5px; padding: 7px 9px; }
+    .table-hover tbody tr:hover { background: #edf7ff; }
+    .card-header { background: rgba(255,255,255,.72) !important; border-bottom: 1px solid #dbe8f4 !important; padding: 9px 12px; }
+    .card-footer { background: rgba(255,255,255,.72) !important; border-top: 1px solid #dbe8f4 !important; }
+    .badge { border-radius: 5px; }
+    .compact-welcome-row { min-height: 46px; margin: 5px 0 6px; padding: 6px 9px; border: 1px solid rgba(255,255,255,.95); border-radius: 9px; background: var(--admin-card); box-shadow: var(--admin-shadow); }
+    .compact-welcome-row h2 { font-size: 18px !important; margin: 0 0 3px !important; }
+    .compact-user-balance { font-size: 20px; line-height: 1.1; color: #0f2942; font-weight: 900; }
+    .compact-live-news { min-width: 38%; max-width: 44%; height: 38px; display:flex; align-items:center; gap:8px; overflow:hidden; border-left:1px solid #dbe8f4; padding-left:12px; }
+    .compact-live-news strong { color:#d94f59;font-size:10.5px;text-transform:uppercase;white-space:nowrap; }
+    .compact-live-news span { color:#5b7087;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
+    .dashboard-lower-card .card-body { max-height: 210px; overflow-y:auto; }
+    .operator-summary-card .card-body { max-height: 58px; overflow-y: auto; }
+    .operator-summary-card .card-header { padding: 7px 10px !important; }
+    .operator-summary-card table thead th { position: sticky; top: 0; z-index: 2; }
+    .quick-actions-card .card-body { padding: 2px 5px !important; }
+    .quick-actions-card .row > [class*="col-"] { margin-bottom: 2px !important; }
+    .user-dashboard-container > .card:last-child .card-header { padding: 6px 9px !important; }
+    .user-dashboard-container > .card:last-child .card-body { max-height: 48px; overflow-y: auto; }
+    .user-dashboard-container > .card:last-child table td,
+    .user-dashboard-container > .card:last-child table th { padding: 4px 7px !important; }
+    .shortcut-pill-btn { min-height:32px!important;padding:5px 8px!important;font-size:11.5px!important }
+    .user-dashboard-container .row.mb-4 { margin-bottom:8px!important }.user-dashboard-container .row.mb-3 { margin-bottom:5px!important }
+    @media (max-width:991px){.compact-live-news{min-width:100%;max-width:100%;border-left:0;border-top:1px solid #dbe8f4;padding:8px 0 0;margin-top:6px}.compact-welcome-row{align-items:flex-start!important}.compact-welcome-row h2{font-size:16px!important}}
+    @media (max-width:768px){.user-dashboard-container{padding:6px 6px 14px}.user-dashboard-banner-container,.user-dashboard-banner-img{height:82px!important;max-height:82px!important}.top-wallet-card,.kpi-stat-card{min-height:110px}.wallet-amount-lg{font-size:20px}}
   </style>
 </head>
 <body>
 <div class="page">
   <div class="page-main">
-    ${navigationHtml}
-
-    ${newsTickerEnabled ? `
-    <!-- 1. Running Style News Bar touching directly below Menu Bar -->
-    <div class="user-news-ticker-strip">
-      <div class="news-badge">
-        <span class="live-pulse-dot"></span>
-        <i class="fa fa-bullhorn mr-1"></i> LIVE NEWS
-      </div>
-      <div class="news-marquee-wrapper">
-        <div class="news-marquee-content">
-          ${escapeHtml(newsTickerText)}
-        </div>
-      </div>
-    </div>` : ''}
 
     <div class="user-dashboard-container">
       ${dashboardBannerEnabled ? `
-      <!-- 0. Top Horizontal Dashboard Banner (full width & limited height) -->
+      <!-- Top Dashboard Banner -->
       <div class="user-dashboard-banner-container">
         <img src="${dashboardBannerSrc}" alt="Dashboard Banner" class="user-dashboard-banner-img" fetchpriority="high">
       </div>` : ''}
 
-      <!-- Welcome Header -->
-      <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
+      <!-- Compact Welcome and Balance Header -->
+      <div class="compact-welcome-row d-flex justify-content-between align-items-center flex-wrap">
         <div>
-          <h2 class="font-weight-bold text-dark mb-1">
-            Welcome, ${escapeHtml(user.name || user.username)}
-          </h2>
-          <p class="text-muted mb-0 small">
-            User ID: <strong>${escapeHtml(user.username)}</strong> &middot; Real-time multi-recharge trading overview &middot; IST Date: <strong>${new Date().toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric' })}</strong>
-          </p>
+          <h2 class="font-weight-bold text-dark">Welcome, ${escapeHtml(user.name || user.username)}</h2>
+          <div class="compact-user-balance">Balance: ₹${totalBal}</div>
         </div>
-        <div class="d-flex align-items-center gap-2">
-          <a href="/fund/wallet-topup-request" class="btn btn-primary font-weight-bold btn-sm px-3 shadow-sm">
-            <i class="fa fa-plus-circle mr-1"></i> Topup Request
-          </a>
-          ${isSeparate ? `
-            <a href="/account/wallet-exchange" class="btn btn-outline-primary font-weight-bold btn-sm px-3 shadow-sm ml-2">
-              <i class="fa fa-arrows-rotate mr-1"></i> Exchange Wallet
-            </a>
-          ` : ''}
-          <a href="/report/account-statement" class="btn btn-outline-secondary font-weight-bold btn-sm px-3 shadow-sm ml-2">
-            <i class="fa fa-file-invoice mr-1"></i> Statement
-          </a>
-        </div>
+        ${newsTickerEnabled ? `<div class="compact-live-news"><strong><i class="fa fa-bullhorn mr-1"></i> Live News</strong><span>${escapeHtml(newsTickerText)}</span></div>` : ''}
       </div>
 
-      <!-- 2. TOP WALLET BALANCE SECTION -->
-      <div class="row mb-4">
-        ${!isSeparate ? `
-          <!-- Single Wallet Mode -->
-          <div class="col-lg-4 col-md-6 mb-3 mb-lg-0">
-            <div class="top-wallet-card wallet-card-bg-single">
-              <i class="fa fa-wallet wallet-card-watermark"></i>
-              <div class="d-flex justify-content-between align-items-center mb-1">
-                <span class="badge badge-light text-primary font-weight-bold text-uppercase px-2 py-1">
-                  <i class="fa fa-circle-check mr-1"></i> Unified Mode
-                </span>
-                <span class="small" style="opacity: 0.9;">Main Balance</span>
-              </div>
-              <div class="small text-uppercase font-weight-bold" style="letter-spacing: 0.5px; opacity: 0.95;">
-                Main Wallet Balance
-              </div>
-              <div class="wallet-amount-lg">₹${totalBal}</div>
-              <div class="d-flex justify-content-between align-items-center mt-2 pt-1" style="border-top: 1px solid rgba(255,255,255,0.2);">
-                <small style="opacity: 0.9;">Usable for recharges & payouts</small>
-                <a href="/fund/wallet-topup-request" class="btn btn-light btn-sm text-primary font-weight-bold py-0 px-2" style="font-size: 11px;">Topup</a>
-              </div>
-            </div>
-          </div>
-
-          <div class="col-lg-4 col-md-6 mb-3 mb-lg-0">
-            <div class="top-wallet-card wallet-card-bg-lien">
-              <i class="fa fa-lock wallet-card-watermark"></i>
-              <div class="d-flex justify-content-between align-items-center mb-1">
-                ${activeLienMinor > 0n
-                  ? `<span class="badge badge-danger font-weight-bold text-uppercase px-2 py-1"><i class="fa fa-shield-alt mr-1"></i> Active Dispute Lien</span>`
-                  : `<span class="badge badge-success font-weight-bold text-uppercase px-2 py-1"><i class="fa fa-check mr-1"></i> 100% Clear</span>`
-                }
-                <span class="small text-muted font-weight-bold">Security Hold</span>
-              </div>
-              <div class="small text-uppercase font-weight-bold text-muted" style="letter-spacing: 0.5px;">
-                Lean Balance (Lien Hold)
-              </div>
-              <div class="wallet-amount-lg text-dark">₹${activeLien}</div>
-              <div class="d-flex justify-content-between align-items-center mt-2 pt-1 border-top">
-                <small class="text-muted">${activeLienMinor > 0n ? 'Frozen for active disputes' : 'No funds currently locked'}</small>
-                <a href="/buyer/recharge-dispute" class="small text-primary font-weight-bold">Dispute List</a>
-              </div>
-            </div>
-          </div>
-
-          <div class="col-lg-4 col-md-12 mb-3 mb-lg-0">
-            <div class="top-wallet-card wallet-card-bg-available">
-              <i class="fa fa-bolt wallet-card-watermark text-success"></i>
-              <div class="d-flex justify-content-between align-items-center mb-1">
-                <span class="badge badge-success font-weight-bold text-uppercase px-2 py-1">
-                  <i class="fa fa-check-double mr-1"></i> Net Spendable
-                </span>
-                <span class="small text-muted font-weight-bold">Instant Execution</span>
-              </div>
-              <div class="small text-uppercase font-weight-bold text-muted" style="letter-spacing: 0.5px;">
-                Net Available Balance
-              </div>
-              <div class="wallet-amount-lg text-success">₹${usableSingleRupees}</div>
-              <div class="d-flex justify-content-between align-items-center mt-2 pt-1 border-top">
-                <small class="text-muted">Total Balance minus Active Lien</small>
-                <a href="/report/account-statement" class="small text-success font-weight-bold">Passbook</a>
-              </div>
-            </div>
-          </div>
-        ` : `
-          <!-- Separate Wallet Mode (Buyer + Seller + Lien) -->
-          <div class="col-lg-4 col-md-6 mb-3 mb-lg-0">
-            <div class="top-wallet-card wallet-card-bg-buyer">
-              <i class="fa fa-shopping-cart wallet-card-watermark"></i>
-              <div class="d-flex justify-content-between align-items-center mb-1">
-                <span class="badge badge-light text-success font-weight-bold text-uppercase px-2 py-1">
-                  <i class="fa fa-cart-shopping mr-1"></i> Purchases
-                </span>
-                <span class="small" style="opacity: 0.9;">Recharge Balance</span>
-              </div>
-              <div class="small text-uppercase font-weight-bold" style="letter-spacing: 0.5px; opacity: 0.95;">
-                Buyer Wallet
-              </div>
-              <div class="wallet-amount-lg">₹${buyerBal}</div>
-              <div class="d-flex justify-content-between align-items-center mt-2 pt-1" style="border-top: 1px solid rgba(255,255,255,0.2);">
-                <small style="opacity: 0.9;">Recharges, APIs & Margin Buy</small>
-                <a href="/fund/wallet-topup-request" class="btn btn-light btn-sm text-success font-weight-bold py-0 px-2" style="font-size: 11px;">+ Topup</a>
-              </div>
-            </div>
-          </div>
-
-          <div class="col-lg-4 col-md-6 mb-3 mb-lg-0">
-            <div class="top-wallet-card wallet-card-bg-seller">
-              <i class="fa fa-chart-line wallet-card-watermark"></i>
-              <div class="d-flex justify-content-between align-items-center mb-1">
-                <span class="badge badge-light text-primary font-weight-bold text-uppercase px-2 py-1">
-                  <i class="fa fa-line-chart mr-1"></i> Sales Earnings
-                </span>
-                <span class="small" style="opacity: 0.9;">Proceeds</span>
-              </div>
-              <div class="small text-uppercase font-weight-bold" style="letter-spacing: 0.5px; opacity: 0.95;">
-                Seller Wallet
-              </div>
-              <div class="wallet-amount-lg">₹${sellerBal}</div>
-              <div class="d-flex justify-content-between align-items-center mt-2 pt-1" style="border-top: 1px solid rgba(255,255,255,0.2);">
-                <small style="opacity: 0.9;">Available for exchange: ₹${availableExchange}</small>
-                <div>
-                  <a href="/account/wallet-exchange" class="btn btn-light btn-sm text-primary font-weight-bold py-0 px-2 mr-1" style="font-size: 11px;">Exchange</a>
-                  <a href="/fund/redeem" class="btn btn-outline-light btn-sm font-weight-bold py-0 px-2" style="font-size: 11px;">Redeem</a>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="col-lg-4 col-md-12 mb-3 mb-lg-0">
-            <div class="top-wallet-card wallet-card-bg-lien">
-              <i class="fa fa-lock wallet-card-watermark"></i>
-              <div class="d-flex justify-content-between align-items-center mb-1">
-                ${activeLienMinor > 0n
-                  ? `<span class="badge badge-danger font-weight-bold text-uppercase px-2 py-1"><i class="fa fa-shield-alt mr-1"></i> Active Dispute Lien</span>`
-                  : `<span class="badge badge-success font-weight-bold text-uppercase px-2 py-1"><i class="fa fa-check mr-1"></i> 100% Clear</span>`
-                }
-                <span class="small text-muted font-weight-bold">Security Hold</span>
-              </div>
-              <div class="small text-uppercase font-weight-bold text-muted" style="letter-spacing: 0.5px;">
-                Lean Balance (Lien Hold)
-              </div>
-              <div class="wallet-amount-lg text-dark">₹${activeLien}</div>
-              <div class="d-flex justify-content-between align-items-center mt-2 pt-1 border-top">
-                <small class="text-muted">${activeLienMinor > 0n ? 'Frozen for active complaints' : 'Zero lien hold on account'}</small>
-                <a href="/seller/sales-dispute" class="small text-danger font-weight-bold">Dispute List</a>
-              </div>
-            </div>
-          </div>
-        `}
-      </div>
-
-      <!-- 3. KPI METRIC CARDS (8 Real-Time Metrics, Number & Value Both) -->
+      <!-- 3. KPI METRIC CARDS (Buyer Metrics) -->
       <div class="row mb-3">
         <!-- 1. Today Purchase -->
         <div class="col-xl-3 col-lg-3 col-md-6 col-sm-6 mb-3">
@@ -934,29 +722,7 @@ module.exports = function createPageModule({ db, adminUiRoot }) {
           </div>
         </div>
 
-        <!-- 2. Today Sales -->
-        <div class="col-xl-3 col-lg-3 col-md-6 col-sm-6 mb-3">
-          <div class="kpi-stat-card kpi-card-today-sales">
-            <div class="kpi-header">
-              <span class="kpi-title">Today Sales</span>
-              <div class="kpi-icon-bubble bubble-green">
-                <i class="fa fa-chart-line"></i>
-              </div>
-            </div>
-            <div class="kpi-body">
-              <div class="kpi-val-number text-success">₹${todaySellVal}</div>
-              <span class="kpi-count-pill pill-green">
-                <i class="fa fa-bolt mr-1"></i> ${todaySellCount} Orders
-              </span>
-            </div>
-            <a href="/seller/sales-txn" class="kpi-footer-link">
-              <span>View Sales History</span>
-              <i class="fa fa-arrow-right"></i>
-            </a>
-          </div>
-        </div>
-
-        <!-- 3. Pending Purchase -->
+        <!-- 2. Pending Purchase -->
         <div class="col-xl-3 col-lg-3 col-md-6 col-sm-6 mb-3">
           <div class="kpi-stat-card kpi-card-pending-purchase">
             <div class="kpi-header">
@@ -978,29 +744,7 @@ module.exports = function createPageModule({ db, adminUiRoot }) {
           </div>
         </div>
 
-        <!-- 4. Pending Sales -->
-        <div class="col-xl-3 col-lg-3 col-md-6 col-sm-6 mb-3">
-          <div class="kpi-stat-card kpi-card-pending-sales">
-            <div class="kpi-header">
-              <span class="kpi-title">Pending Sales</span>
-              <div class="kpi-icon-bubble bubble-purple">
-                <i class="fa fa-arrows-rotate"></i>
-              </div>
-            </div>
-            <div class="kpi-body">
-              <div class="kpi-val-number" style="color:#7c3aed;">₹${pendingSellVal}</div>
-              <span class="kpi-count-pill pill-purple">
-                <i class="fa fa-spinner mr-1"></i> ${pendingSellCount} Pending
-              </span>
-            </div>
-            <a href="/seller/sales-pending" class="kpi-footer-link">
-              <span>Manage Pending Queue</span>
-              <i class="fa fa-arrow-right"></i>
-            </a>
-          </div>
-        </div>
-
-        <!-- 5. Today Purchase Dispute -->
+        <!-- 3. Today Purchase Dispute -->
         <div class="col-xl-3 col-lg-3 col-md-6 col-sm-6 mb-3">
           <div class="kpi-stat-card kpi-card-today-purchase-disp">
             <div class="kpi-header">
@@ -1022,29 +766,7 @@ module.exports = function createPageModule({ db, adminUiRoot }) {
           </div>
         </div>
 
-        <!-- 6. Today Sales Dispute -->
-        <div class="col-xl-3 col-lg-3 col-md-6 col-sm-6 mb-3">
-          <div class="kpi-stat-card kpi-card-today-sales-disp">
-            <div class="kpi-header">
-              <span class="kpi-title">Today Sales Dispute</span>
-              <div class="kpi-icon-bubble bubble-red">
-                <i class="fa fa-scale-balanced"></i>
-              </div>
-            </div>
-            <div class="kpi-body">
-              <div class="kpi-val-number text-danger">₹${todaySellDispVal}</div>
-              <span class="kpi-count-pill pill-red">
-                <i class="fa fa-shield mr-1"></i> ${todaySellDispCount} Disputes
-              </span>
-            </div>
-            <a href="/seller/sales-dispute" class="kpi-footer-link">
-              <span>Manage Seller Disputes</span>
-              <i class="fa fa-arrow-right"></i>
-            </a>
-          </div>
-        </div>
-
-        <!-- 7. Today Total Topup -->
+        <!-- 4. Today Total Topup -->
         <div class="col-xl-3 col-lg-3 col-md-6 col-sm-6 mb-3">
           <div class="kpi-stat-card kpi-card-today-topup">
             <div class="kpi-header">
@@ -1065,73 +787,13 @@ module.exports = function createPageModule({ db, adminUiRoot }) {
             </a>
           </div>
         </div>
-
-        <!-- 8. Today Total Redeem -->
-        <div class="col-xl-3 col-lg-3 col-md-6 col-sm-6 mb-3">
-          <div class="kpi-stat-card kpi-card-today-redeem">
-            <div class="kpi-header">
-              <span class="kpi-title">Today Redeem</span>
-              <div class="kpi-icon-bubble bubble-indigo">
-                <i class="fa fa-hand-holding-dollar"></i>
-              </div>
-            </div>
-            <div class="kpi-body">
-              <div class="kpi-val-number" style="color:#4f46e5;">₹${todayRedeemVal}</div>
-              <span class="kpi-count-pill pill-indigo">
-                <i class="fa fa-arrow-up-right-from-square mr-1"></i> ${todayRedeemCount} Redeems
-              </span>
-            </div>
-            <a href="/fund/redeem" class="kpi-footer-link">
-              <span>Redeem History</span>
-              <i class="fa fa-arrow-right"></i>
-            </a>
-          </div>
-        </div>
       </div>
 
-      <!-- 4. OPERATOR WISE SUMMARIES (Today Sales & Today Purchase side-by-side) -->
+      <!-- 4. OPERATOR WISE SUMMARY (Today Purchase) -->
       <div class="row mb-4">
-        <!-- Sales Summary Operator Wise -->
-        <div class="col-lg-6 col-md-12 mb-4">
-          <div class="card border-0 shadow-sm rounded-3 h-100">
-            <div class="card-header bg-white py-3 border-bottom d-flex align-items-center justify-content-between">
-              <h6 class="font-weight-bold text-dark mb-0">
-                <i class="fa fa-chart-line text-success mr-2"></i> Today Sales Summary (Operator Wise)
-              </h6>
-              <span class="badge badge-success px-2 py-1">Seller</span>
-            </div>
-            <div class="card-body p-0">
-              <div class="table-responsive">
-                <table class="table table-hover table-striped mb-0 text-nowrap">
-                  <thead class="bg-light text-uppercase small text-muted font-weight-bold">
-                    <tr>
-                      <th class="text-center" style="width: 45px;">#</th>
-                      <th>Operator</th>
-                      <th class="text-center">Txns</th>
-                      <th class="text-right">Amount (₹)</th>
-                      <th class="text-right">Avg Margin</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    ${salesOpRowsHtml}
-                  </tbody>
-                  <tfoot class="bg-light font-weight-bold border-top">
-                    <tr class="table-active">
-                      <td colspan="2" class="text-uppercase text-dark">Total</td>
-                      <td class="text-center text-dark">${salesTotalTxns}</td>
-                      <td class="text-right text-success font-monospace">₹${formatRupees(salesTotalAmountMinor)}</td>
-                      <td class="text-right text-primary font-monospace">${salesOverallAvgMargin}</td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-            </div>
-          </div>
-        </div>
-
         <!-- Purchase Summary Operator Wise -->
-        <div class="col-lg-6 col-md-12 mb-4">
-          <div class="card border-0 shadow-sm rounded-3 h-100">
+        <div class="col-lg-12 mb-4">
+          <div class="card operator-summary-card border-0 shadow-sm rounded-3 h-100">
             <div class="card-header bg-white py-3 border-bottom d-flex align-items-center justify-content-between">
               <h6 class="font-weight-bold text-dark mb-0">
                 <i class="fa fa-cart-shopping text-primary mr-2"></i> Today Purchase Summary (Operator Wise)
@@ -1169,7 +831,7 @@ module.exports = function createPageModule({ db, adminUiRoot }) {
       </div>
 
       <!-- Quick Shortcuts -->
-      <div class="card border-0 shadow-sm rounded-3 mb-4">
+      <div class="card quick-actions-card border-0 shadow-sm rounded-3 mb-4">
         <div class="card-body p-3">
           <div class="d-flex align-items-center justify-content-between mb-3">
             <h6 class="font-weight-bold text-dark mb-0 text-uppercase small" style="letter-spacing: 0.5px;">
@@ -1178,32 +840,22 @@ module.exports = function createPageModule({ db, adminUiRoot }) {
             <span class="badge badge-light border text-muted">User Portal</span>
           </div>
           <div class="row">
-            <div class="col-md-2 col-sm-4 col-6 mb-2">
+            <div class="col-md-3 col-sm-6 col-6 mb-2">
               <a href="/buyer/purchase-txn" class="shortcut-pill-btn">
-                <i class="fa fa-cart-shopping text-primary"></i> <span>Buy Txn</span>
+                <i class="fa fa-cart-shopping text-primary"></i> <span>Purchase Txn</span>
               </a>
             </div>
-            <div class="col-md-2 col-sm-4 col-6 mb-2">
-              <a href="/seller/sales-txn" class="shortcut-pill-btn">
-                <i class="fa fa-chart-line text-success"></i> <span>Sales Txn</span>
-              </a>
-            </div>
-            <div class="col-md-2 col-sm-4 col-6 mb-2">
+            <div class="col-md-3 col-sm-6 col-6 mb-2">
               <a href="/fund/wallet-topup-request" class="shortcut-pill-btn">
-                <i class="fa fa-money-bill-transfer text-info"></i> <span>Topup</span>
+                <i class="fa fa-money-bill-transfer text-info"></i> <span>Wallet Topup</span>
               </a>
             </div>
-            <div class="col-md-2 col-sm-4 col-6 mb-2">
-              <a href="/buyer/available-margin" class="shortcut-pill-btn">
-                <i class="fa fa-tags text-warning"></i> <span>Buy Margin</span>
+            <div class="col-md-3 col-sm-6 col-6 mb-2">
+              <a href="/buyer/margin" class="shortcut-pill-btn">
+                <i class="fa fa-tags text-warning"></i> <span>Buyer Margin</span>
               </a>
             </div>
-            <div class="col-md-2 col-sm-4 col-6 mb-2">
-              <a href="/seller/sales-margin" class="shortcut-pill-btn">
-                <i class="fa fa-sliders text-danger"></i> <span>Sell Margin</span>
-              </a>
-            </div>
-            <div class="col-md-2 col-sm-4 col-6 mb-2">
+            <div class="col-md-3 col-sm-6 col-6 mb-2">
               <a href="/buyer/api-document" class="shortcut-pill-btn">
                 <i class="fa fa-code text-purple" style="color:#8b5cf6;"></i> <span>API Docs</span>
               </a>
@@ -1219,8 +871,7 @@ module.exports = function createPageModule({ db, adminUiRoot }) {
             <i class="fa fa-list-check text-primary mr-2"></i> Recent Recharge Activity
           </h6>
           <div>
-            <a href="/buyer/purchase-txn" class="btn btn-outline-primary btn-sm font-weight-bold mr-1">Purchase Report</a>
-            <a href="/seller/sales-txn" class="btn btn-outline-secondary btn-sm font-weight-bold">Sales Report</a>
+            <a href="/buyer/purchase-txn" class="btn btn-outline-primary btn-sm font-weight-bold">Purchase Report</a>
           </div>
         </div>
         <div class="card-body p-0">

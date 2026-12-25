@@ -1,7 +1,7 @@
 'use strict';
 
 const { escapeHtml } = require('../lib/page-utils');
-const { addPanelChrome } = require('../lib/panel-chrome');
+const { renderAdminShellPage } = require('../lib/admin-dashboard-ui');
 const {
   sendWhatsappNotification,
   sendEmailNotification,
@@ -132,10 +132,21 @@ module.exports = function createAdminUserSendMsgLogPage({
     if (plat === 'sms') {
       return `
         <div class="text-center">
-          <span class="badge badge-info px-2 py-1 font-weight-bold" style="background-color:#17a2b8;color:#fff;">
+          <span class="badge badge-info px-2 py-1 font-weight-bold" style="background-color:#0284c7;color:#fff;">
             <i class="fa fa-check-circle mr-1"></i>Delivered
           </span>
-          <small class="d-block text-muted mt-1" style="font-size:11px;">SMS Gateway</small>
+          <small class="d-block text-muted mt-0" style="font-size:10.5px;">SMS Gateway</small>
+        </div>
+      `;
+    }
+
+    if (plat === 'mobile_app') {
+      return `
+        <div class="text-center">
+          <span class="badge px-2 py-1 font-weight-bold" style="background-color:#6366f1;color:#fff;">
+            <i class="fa fa-check-circle mr-1"></i>Delivered
+          </span>
+          <small class="d-block text-muted mt-0" style="font-size:10.5px;">Mobile App</small>
         </div>
       `;
     }
@@ -378,17 +389,23 @@ module.exports = function createAdminUserSendMsgLogPage({
 
     // Standard fallback notification types if table has few or none yet
     const standardMsgTypes = [
+      'New User Create',
       'Login OTP',
-      'Signup OTP',
-      'Welcome Message After Signup',
-      'Reminder Message for KYC',
+      'New Password Created by Admin',
       'Forgot Password',
       'Change Password',
-      'KYC Approved',
+      'Payment Request Added',
+      'Payment Request Accept',
+      'Payment Request Reject',
+      'Credit Note',
+      'Debit Note',
+      'Complain Solved',
+      'Low Balance Notification',
+      'Daily Morning Message',
+      'KYC Verified',
       'KYC Rejected',
-      'Balance Alert',
-      'Low Balance Alert',
-      'Seller API Auto Disabled',
+      'Login Notification',
+      'Margin Change Notification',
     ];
     const allMsgTypes = Array.from(new Set([...existingMsgTypes, ...standardMsgTypes])).sort();
 
@@ -489,20 +506,22 @@ module.exports = function createAdminUserSendMsgLogPage({
         const plat = String(row.platform || '').toLowerCase();
         let platBadge = '<span class="badge badge-secondary px-2 py-1"><i class="fa fa-paper-plane mr-1"></i>Other</span>';
         if (plat === 'whatsapp') {
-          platBadge = '<span class="badge badge-success px-2 py-1" style="background-color:#25d366;color:#fff;"><i class="fa fa-whatsapp mr-1"></i>WhatsApp</span>';
+          platBadge = '<span class="badge badge-success px-2 py-1" style="background-color:#16a34a;color:#fff;"><i class="fa fa-whatsapp mr-1"></i>WhatsApp</span>';
         } else if (plat === 'sms') {
-          platBadge = '<span class="badge badge-info px-2 py-1" style="background-color:#17a2b8;color:#fff;"><i class="fa fa-commenting mr-1"></i>SMS</span>';
+          platBadge = '<span class="badge badge-info px-2 py-1" style="background-color:#0284c7;color:#fff;"><i class="fa fa-commenting mr-1"></i>SMS</span>';
         } else if (plat === 'email') {
-          platBadge = '<span class="badge badge-primary px-2 py-1" style="background-color:#007bff;color:#fff;"><i class="fa fa-envelope mr-1"></i>Email</span>';
+          platBadge = '<span class="badge badge-primary px-2 py-1" style="background-color:#2563eb;color:#fff;"><i class="fa fa-envelope mr-1"></i>Email</span>';
+        } else if (plat === 'mobile_app') {
+          platBadge = '<span class="badge px-2 py-1" style="background-color:#6366f1;color:#fff;"><i class="fa fa-mobile mr-1"></i>Mobile App</span>';
         }
 
         const isEmail = plat === 'email' || (row.recipient && row.recipient.includes('@'));
         const recipIcon = isEmail
           ? '<i class="fa fa-envelope-o text-primary mr-1"></i>'
-          : '<i class="fa fa-mobile text-success mr-1" style="font-size:16px;"></i>';
+          : '<i class="fa fa-mobile text-success mr-1" style="font-size:14px;"></i>';
 
         const userNameDisplay = escapeHtml(row.user_name || row.username || 'User');
-        const userHandle = row.username ? `<small class="text-muted d-block font-italic">@${escapeHtml(row.username)}</small>` : '';
+        const userHandle = row.username ? `<small class="text-muted d-block" style="font-size:10.5px;line-height:1.1;">@${escapeHtml(row.username)}</small>` : '';
 
         const fullContent = escapeHtml(row.content || '');
         const isLong = (row.content || '').length > 90;
@@ -522,31 +541,32 @@ module.exports = function createAdminUserSendMsgLogPage({
             <td class="text-center font-weight-bold align-middle">${slNo}</td>
             <td class="align-middle">
               <div class="d-flex align-items-center">
-                <div class="avatar-sm rounded-circle text-white d-inline-flex align-items-center justify-content-center mr-2" style="width:32px;height:32px;background:linear-gradient(135deg,#667eea,#764ba2);font-weight:700;font-size:12px;">
+                <div class="avatar-sm rounded-circle text-white d-inline-flex align-items-center justify-content-center mr-2" style="width:24px;height:24px;flex-shrink:0;background:linear-gradient(135deg,#0284c7,#2563eb);font-weight:700;font-size:10.5px;">
                   ${userNameDisplay.slice(0, 1).toUpperCase()}
                 </div>
-                <div>
-                  <div class="font-weight-semibold text-dark">${userNameDisplay}</div>
+                <div style="line-height:1.2;">
+                  <div class="font-weight-semibold text-dark" style="font-size:12px;">${userNameDisplay}</div>
                   ${userHandle}
                 </div>
               </div>
             </td>
             <td class="align-middle">
-              <span class="text-nowrap font-weight-500">${recipIcon}${escapeHtml(row.recipient)}</span>
+              <span class="text-nowrap" style="font-size:12px;font-weight:500;">${recipIcon}${escapeHtml(row.recipient)}</span>
             </td>
             <td class="text-center align-middle">
               ${platBadge}
             </td>
             <td class="align-middle">
-              <span class="badge badge-light border text-dark font-weight-bold px-2 py-1" style="font-size:12px;">
+              <span class="badge badge-light border text-dark font-weight-bold px-2 py-1" style="font-size:11px;">
                 ${escapeHtml(row.msg_type || 'General')}
               </span>
-              ${row.subject ? `<small class="d-block text-muted mt-1" title="Email Subject">Sub: ${escapeHtml(row.subject)}</small>` : ''}
+              ${row.subject ? `<small class="d-block text-muted mt-0" style="font-size:10.5px;line-height:1.15;" title="Email Subject">Sub: ${escapeHtml(row.subject)}</small>` : ''}
             </td>
-            <td class="align-middle" style="max-width:300px;">
-              <div class="msg-content-preview font-monospace" style="font-size:12.5px;color:#333;word-break:break-word;white-space:pre-wrap;">${shortContent}</div>
+            <td class="align-middle" style="max-width:320px;">
+              <div class="msg-content-preview font-monospace" style="font-size:11.5px;line-height:1.3;color:#334155;word-break:break-word;white-space:pre-wrap;">${shortContent}</div>
               ${isLong ? `
-                <button type="button" class="btn btn-link btn-sm p-0 mt-1 text-primary view-msg-btn"
+                <button type="button" class="btn btn-link btn-sm p-0 mt-0 text-primary view-msg-btn"
+                  style="font-size:11px;line-height:1.2;"
                   data-id="${escapeHtml(row.id)}"
                   data-user="${userNameDisplay}"
                   data-recip="${escapeHtml(row.recipient)}"
@@ -556,20 +576,20 @@ module.exports = function createAdminUserSendMsgLogPage({
                   data-status="${escapeHtml(isFailed ? 'Failed' : 'Delivered')}"
                   data-reason="${escapeHtml(statusReason)}"
                   data-msg="${escapeHtml(row.content || '')}">
-                  <i class="fa fa-eye"></i> View Full Message
+                  <i class="fa fa-eye"></i> View Full
                 </button>
               ` : ''}
             </td>
-            <td class="align-middle text-center" style="width:130px;">
+            <td class="align-middle text-center" style="width:120px;">
               ${deliveryStatusHtml}
             </td>
             <td class="align-middle text-nowrap">
-              <div class="text-dark font-weight-500" style="font-size:12.5px;">${dateFormatted}</div>
-              ${relTime ? `<small class="text-muted d-block">${relTime}</small>` : ''}
+              <div class="text-dark" style="font-size:11.5px;font-weight:500;line-height:1.2;">${dateFormatted}</div>
+              ${relTime ? `<small class="text-muted d-block" style="font-size:10.5px;line-height:1.1;">${relTime}</small>` : ''}
             </td>
             <td class="text-center align-middle">
-              <button type="button" class="btn btn-sm btn-outline-primary resend-msg-btn py-1 px-2 font-weight-bold text-nowrap"
-                style="font-size:12px;border-radius:4px;"
+              <button type="button" class="btn btn-sm btn-outline-primary resend-msg-btn py-0 px-2 font-weight-bold text-nowrap"
+                style="font-size:11px;height:24px;line-height:22px;border-radius:5px;"
                 data-id="${escapeHtml(row.id)}"
                 data-recip="${escapeHtml(row.recipient)}"
                 data-plat="${escapeHtml(plat)}"
@@ -610,15 +630,15 @@ module.exports = function createAdminUserSendMsgLogPage({
       }
 
       paginationHtml = `
-        <div class="d-flex flex-column flex-md-row justify-content-between align-items-center mt-3 pt-3 border-top">
-          <div class="text-muted font-weight-500 mb-2 mb-md-0" style="font-size:13px;">
-            Showing <strong>${startRowIdx}</strong> to <strong>${endRowIdx}</strong> of <strong>${totalRecords}</strong> entries (25 per page)
+        <div class="d-flex flex-wrap justify-content-between align-items-center" style="gap:6px;">
+          <div class="text-muted" style="font-size:12px;">
+            Showing <strong>${startRowIdx}</strong> to <strong>${endRowIdx}</strong> of <strong>${totalRecords}</strong> entries (25/page)
           </div>
           <nav aria-label="Page navigation">
             <ul class="pagination pagination-sm m-0">
               <li class="page-item ${currentPage <= 1 ? 'disabled' : ''}">
                 <a class="page-link" href="${makePageUrl(Math.max(1, currentPage - 1))}" tabindex="-1">
-                  <i class="fa fa-angle-left mr-1"></i>Previous
+                  <i class="fa fa-angle-left mr-1"></i>Prev
                 </a>
               </li>
               ${pageButtons}
@@ -633,7 +653,7 @@ module.exports = function createAdminUserSendMsgLogPage({
       `;
     } else {
       paginationHtml = `
-        <div class="d-flex justify-content-between align-items-center mt-3 pt-3 border-top text-muted" style="font-size:13px;">
+        <div class="d-flex justify-content-between align-items-center text-muted" style="font-size:12px;">
           <div>Showing <strong>${startRowIdx}</strong> to <strong>${endRowIdx}</strong> of <strong>${totalRecords}</strong> entries</div>
           <div>Page 1 of 1</div>
         </div>
@@ -653,14 +673,14 @@ module.exports = function createAdminUserSendMsgLogPage({
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/4.7.0/css/font-awesome.min.css">
   <style>
     body { background-color: #f4f6f9; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; color: #333; }
-    .card { border: 1px solid #e2e8f0; border-radius: 10px; box-shadow: 0 4px 12px rgba(0,0,0,0.03); margin-bottom: 22px; }
+    .card { border: 1px solid #e2e8f0; border-radius: 8px; box-shadow: 0 3px 10px rgba(0,0,0,0.025); margin-bottom: 16px; }
     .card-header { background-color: #fff; border-bottom: 1px solid #edf2f7; padding: 14px 20px; font-weight: 700; border-top-left-radius: 10px; border-top-right-radius: 10px; }
     .stat-card { border-radius: 10px; border: 1px solid #e2e8f0; padding: 14px 16px; background: #fff; display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; transition: transform 0.15s ease, box-shadow 0.15s ease; }
     .stat-card:hover { transform: translateY(-2px); box-shadow: 0 6px 15px rgba(0,0,0,0.05); }
     .stat-icon { width: 40px; height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 18px; }
     .stat-val { font-size: 20px; font-weight: 800; line-height: 1.2; margin-top: 4px; }
     .stat-lbl { font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; color: #718096; }
-    .table thead th { background-color: #2d3748; color: #fff; font-size: 12.5px; font-weight: 600; border-color: #374151; vertical-align: middle; padding: 11px 12px; }
+    .table thead th { background: #4f46e5; color: #fff; font-size: 12px; font-weight: 700; border-color: #4338ca; vertical-align: middle; padding: 9px 10px; }
     .table-striped tbody tr:nth-of-type(odd) { background-color: #fcfdfe; }
     .table-hover tbody tr:hover { background-color: #f1f5f9; }
     .filter-label { font-size: 12.5px; font-weight: 700; color: #4a5568; margin-bottom: 5px; }
@@ -680,225 +700,146 @@ module.exports = function createAdminUserSendMsgLogPage({
 
     <main class="main-content py-4">
       <div class="container-fluid px-4">
-        <!-- Page Title -->
-        <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-3">
-          <div>
-            <h3 class="font-weight-bold text-dark m-0"><i class="fa fa-history text-primary mr-2"></i>User Send Msg Log</h3>
-            <p class="text-muted mt-1 mb-0" style="font-size:13.5px;">Logs of all notifications dispatched to users via SMS, WhatsApp, and Email with real-time delivery status.</p>
+        <!-- Ultra-Compact Filter Bar -->
+        <div class="ml-filter-card">
+          <div class="ml-filter-top">
+            <div class="ml-filter-title">
+              <i class="fa fa-history text-primary"></i>
+              <span>Message Logs</span>
+              <span class="ml-date-chip">Today's Data</span>
+            </div>
+            <div class="ml-top-actions">
+              <a href="${exportUrl}" class="btn btn-success btn-sm ml-btn-xs">
+                <i class="fa fa-file-excel-o"></i> Excel / CSV
+              </a>
+              <button type="button" class="btn btn-outline-secondary btn-sm ml-btn-xs" onclick="location.reload();">
+                <i class="fa fa-refresh"></i> Refresh
+              </button>
+            </div>
           </div>
-          <div class="mt-2 mt-md-0">
-            <a href="${exportUrl}" class="btn btn-success btn-sm font-weight-bold shadow-sm">
-              <i class="fa fa-file-excel-o mr-1"></i> Download Excel / CSV
-            </a>
-            <button type="button" class="btn btn-outline-secondary btn-sm ml-2 font-weight-bold" onclick="location.reload();">
-              <i class="fa fa-refresh mr-1"></i> Refresh
-            </button>
-          </div>
+
+          <form method="GET" action="/admin/extra/message-logs" id="filterForm" class="ml-filter-form">
+            <div class="ml-field">
+              <label class="filter-label" for="fromDate">From Date</label>
+              <input type="date" id="fromDate" name="from" class="form-control" value="${escapeHtml(filters.from)}">
+            </div>
+            <div class="ml-field">
+              <label class="filter-label" for="toDate">To Date</label>
+              <input type="date" id="toDate" name="to" class="form-control" value="${escapeHtml(filters.to)}">
+            </div>
+            <div class="ml-field">
+              <label class="filter-label" for="userSelect">User</label>
+              <select id="userSelect" name="user" class="form-control custom-select">
+                <option value="">All Users</option>
+                ${usersList.map((u) => {
+                  const sel = filters.user === u.id || filters.user.toLowerCase() === (u.username || '').toLowerCase() ? ' selected' : '';
+                  return `<option value="${escapeHtml(u.id)}"${sel}>${escapeHtml(u.name || u.username)} (${escapeHtml(u.username)})</option>`;
+                }).join('')}
+              </select>
+            </div>
+            <div class="ml-field">
+              <label class="filter-label" for="msgTypeSelect">Msg Type</label>
+              <select id="msgTypeSelect" name="msgType" class="form-control custom-select">
+                <option value="all">All Message Types</option>
+                ${allMsgTypes.map((t) => {
+                  const sel = filters.msgType.toLowerCase() === t.toLowerCase() ? ' selected' : '';
+                  return `<option value="${escapeHtml(t)}"${sel}>${escapeHtml(t)}</option>`;
+                }).join('')}
+              </select>
+            </div>
+            <div class="ml-field">
+              <label class="filter-label" for="platformSelect">Platform</label>
+              <select id="platformSelect" name="platform" class="form-control custom-select">
+                <option value="all"${filters.platform === 'all' ? ' selected' : ''}>All Platforms</option>
+                <option value="sms"${filters.platform === 'sms' ? ' selected' : ''}>SMS</option>
+                <option value="whatsapp"${filters.platform === 'whatsapp' ? ' selected' : ''}>WhatsApp</option>
+                <option value="email"${filters.platform === 'email' ? ' selected' : ''}>Email</option>
+                <option value="mobile_app"${filters.platform === 'mobile_app' ? ' selected' : ''}>Mobile App</option>
+              </select>
+            </div>
+            <div class="ml-field">
+              <label class="filter-label" for="statusSelect">Delivery Status</label>
+              <select id="statusSelect" name="status" class="form-control custom-select">
+                <option value="all"${filters.status === 'all' ? ' selected' : ''}>All Status</option>
+                <option value="delivered"${filters.status === 'delivered' || filters.status === 'sent' ? ' selected' : ''}>Delivered / Sent</option>
+                <option value="failed"${filters.status === 'failed' ? ' selected' : ''}>Failed / Undelivered</option>
+              </select>
+            </div>
+            <div class="ml-field ml-field-actions">
+              <button type="submit" class="btn btn-primary btn-sm ml-btn-filter">
+                <i class="fa fa-search"></i> Filter
+              </button>
+              <a href="/admin/extra/message-logs" class="btn btn-outline-secondary btn-sm ml-btn-reset">
+                <i class="fa fa-times"></i> Reset
+              </a>
+            </div>
+          </form>
         </div>
 
-        <!-- Summary KPI Counters for selected date range (Total, Delivered, Failed, WhatsApp, SMS, Email) -->
-        <div class="row">
-          <div class="col-6 col-md-4 col-lg-2 mb-3">
-            <div class="stat-card">
-              <div>
-                <div class="stat-lbl">Total Dispatched</div>
-                <div class="stat-val text-dark">${Number(summary.total_count || 0).toLocaleString('en-IN')}</div>
-              </div>
-              <div class="stat-icon" style="background:#eef2ff;color:#4f46e5;">
-                <i class="fa fa-paper-plane"></i>
-              </div>
-            </div>
-          </div>
-          <div class="col-6 col-md-4 col-lg-2 mb-3">
-            <div class="stat-card">
-              <div>
-                <div class="stat-lbl">Delivered</div>
-                <div class="stat-val text-success">${Number(summary.delivered_count || (Number(summary.total_count || 0) - Number(summary.failed_count || 0))).toLocaleString('en-IN')}</div>
-              </div>
-              <div class="stat-icon" style="background:#dcfce7;color:#16a34a;">
-                <i class="fa fa-check-circle"></i>
-              </div>
-            </div>
-          </div>
-          <div class="col-6 col-md-4 col-lg-2 mb-3">
-            <div class="stat-card">
-              <div>
-                <div class="stat-lbl">Failed</div>
-                <div class="stat-val text-danger">${Number(summary.failed_count || 0).toLocaleString('en-IN')}</div>
-              </div>
-              <div class="stat-icon" style="background:#fee2e2;color:#dc2626;">
-                <i class="fa fa-times-circle"></i>
-              </div>
-            </div>
-          </div>
-          <div class="col-6 col-md-4 col-lg-2 mb-3">
-            <div class="stat-card">
-              <div>
-                <div class="stat-lbl">WhatsApp</div>
-                <div class="stat-val text-success">${Number(summary.whatsapp_count || 0).toLocaleString('en-IN')}</div>
-              </div>
-              <div class="stat-icon" style="background:#dcfce7;color:#16a34a;">
-                <i class="fa fa-whatsapp"></i>
-              </div>
-            </div>
-          </div>
-          <div class="col-6 col-md-4 col-lg-2 mb-3">
-            <div class="stat-card">
-              <div>
-                <div class="stat-lbl">SMS</div>
-                <div class="stat-val text-info">${Number(summary.sms_count || 0).toLocaleString('en-IN')}</div>
-              </div>
-              <div class="stat-icon" style="background:#e0f2fe;color:#0284c7;">
-                <i class="fa fa-commenting"></i>
-              </div>
-            </div>
-          </div>
-          <div class="col-6 col-md-4 col-lg-2 mb-3">
-            <div class="stat-card">
-              <div>
-                <div class="stat-lbl">Email</div>
-                <div class="stat-val text-primary">${Number(summary.email_count || 0).toLocaleString('en-IN')}</div>
-              </div>
-              <div class="stat-icon" style="background:#ede9fe;color:#7c3aed;">
-                <i class="fa fa-envelope"></i>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Filter Form Card -->
-        <div class="card shadow-sm mb-4">
-          <div class="card-header bg-white d-flex justify-content-between align-items-center">
-            <span><i class="fa fa-filter text-primary mr-1"></i> Filter Message Logs</span>
-            <span class="badge badge-light border text-muted">Default: Today's Data</span>
-          </div>
-          <div class="card-body">
-            <form method="GET" action="/admin/reports/user-send-msg-log" id="filterForm">
-              <div class="row">
-                <div class="col-md-2 col-sm-6 mb-3">
-                  <label class="filter-label" for="fromDate">From Date</label>
-                  <input type="date" id="fromDate" name="from" class="form-control" value="${escapeHtml(filters.from)}">
-                </div>
-                <div class="col-md-2 col-sm-6 mb-3">
-                  <label class="filter-label" for="toDate">To Date</label>
-                  <input type="date" id="toDate" name="to" class="form-control" value="${escapeHtml(filters.to)}">
-                </div>
-                <div class="col-md-2 col-sm-6 mb-3">
-                  <label class="filter-label" for="userSelect">User</label>
-                  <select id="userSelect" name="user" class="form-control custom-select">
-                    <option value="">All Users</option>
-                    ${usersList.map((u) => {
-                      const sel = filters.user === u.id || filters.user.toLowerCase() === (u.username || '').toLowerCase() ? ' selected' : '';
-                      return `<option value="${escapeHtml(u.id)}"${sel}>${escapeHtml(u.name || u.username)} (${escapeHtml(u.username)})</option>`;
-                    }).join('')}
-                  </select>
-                </div>
-                <div class="col-md-2 col-sm-6 mb-3">
-                  <label class="filter-label" for="msgTypeSelect">Msg Type</label>
-                  <select id="msgTypeSelect" name="msgType" class="form-control custom-select">
-                    <option value="all">All Message Types</option>
-                    ${allMsgTypes.map((t) => {
-                      const sel = filters.msgType.toLowerCase() === t.toLowerCase() ? ' selected' : '';
-                      return `<option value="${escapeHtml(t)}"${sel}>${escapeHtml(t)}</option>`;
-                    }).join('')}
-                  </select>
-                </div>
-                <div class="col-md-2 col-sm-6 mb-3">
-                  <label class="filter-label" for="platformSelect">Platform</label>
-                  <select id="platformSelect" name="platform" class="form-control custom-select">
-                    <option value="all"${filters.platform === 'all' ? ' selected' : ''}>All Platforms</option>
-                    <option value="sms"${filters.platform === 'sms' ? ' selected' : ''}>SMS</option>
-                    <option value="whatsapp"${filters.platform === 'whatsapp' ? ' selected' : ''}>WhatsApp</option>
-                    <option value="email"${filters.platform === 'email' ? ' selected' : ''}>Email</option>
-                  </select>
-                </div>
-                <div class="col-md-2 col-sm-6 mb-3">
-                  <label class="filter-label" for="statusSelect">Delivery Status</label>
-                  <select id="statusSelect" name="status" class="form-control custom-select">
-                    <option value="all"${filters.status === 'all' ? ' selected' : ''}>All Status</option>
-                    <option value="delivered"${filters.status === 'delivered' || filters.status === 'sent' ? ' selected' : ''}>Delivered / Sent</option>
-                    <option value="failed"${filters.status === 'failed' ? ' selected' : ''}>Failed / Undelivered</option>
-                  </select>
-                </div>
-              </div>
-              <div class="d-flex justify-content-end align-items-center mt-1">
-                <a href="/admin/reports/user-send-msg-log" class="btn btn-outline-secondary btn-sm mr-2 font-weight-bold" style="height:36px;line-height:22px;">
-                  <i class="fa fa-times mr-1"></i> Reset
-                </a>
-                <button type="submit" class="btn btn-primary btn-sm px-4 font-weight-bold" style="height:36px;">
-                  <i class="fa fa-search mr-1"></i> Filter Logs
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-
-        <!-- Platform & Delivery Status Filter Tabs -->
-        <div class="d-flex flex-wrap justify-content-between align-items-center mb-3">
-          <div class="d-flex flex-wrap align-items-center mb-2 mb-md-0">
-            <ul class="nav nav-pills bg-white p-1 rounded border shadow-sm mr-3 mb-2 mb-md-0">
+        <!-- Compact Quick Tabs Bar -->
+        <div class="ml-tabs-bar">
+          <div class="ml-tabs-group">
+            <ul class="nav nav-pills ml-pills">
               <li class="nav-item">
                 <a class="nav-link ${filters.platform === 'all' ? 'active' : ''}" href="${makePlatformUrl('all')}">
-                  <i class="fa fa-list mr-1"></i> All (${Number(summary.total_count || 0).toLocaleString('en-IN')})
+                  <i class="fa fa-list mr-1"></i>All (${Number(summary.total_count || 0).toLocaleString('en-IN')})
                 </a>
               </li>
               <li class="nav-item">
                 <a class="nav-link ${filters.platform === 'whatsapp' ? 'active' : ''}" href="${makePlatformUrl('whatsapp')}">
-                  <i class="fa fa-whatsapp mr-1 text-success"></i> WhatsApp (${Number(summary.whatsapp_count || 0).toLocaleString('en-IN')})
+                  <i class="fa fa-whatsapp mr-1 text-success"></i>WhatsApp (${Number(summary.whatsapp_count || 0).toLocaleString('en-IN')})
                 </a>
               </li>
               <li class="nav-item">
                 <a class="nav-link ${filters.platform === 'sms' ? 'active' : ''}" href="${makePlatformUrl('sms')}">
-                  <i class="fa fa-commenting mr-1 text-info"></i> SMS (${Number(summary.sms_count || 0).toLocaleString('en-IN')})
+                  <i class="fa fa-commenting mr-1 text-info"></i>SMS (${Number(summary.sms_count || 0).toLocaleString('en-IN')})
                 </a>
               </li>
               <li class="nav-item">
                 <a class="nav-link ${filters.platform === 'email' ? 'active' : ''}" href="${makePlatformUrl('email')}">
-                  <i class="fa fa-envelope mr-1 text-primary"></i> Email (${Number(summary.email_count || 0).toLocaleString('en-IN')})
+                  <i class="fa fa-envelope mr-1 text-primary"></i>Email (${Number(summary.email_count || 0).toLocaleString('en-IN')})
                 </a>
               </li>
             </ul>
 
-            <ul class="nav nav-pills bg-white p-1 rounded border shadow-sm">
+            <ul class="nav nav-pills ml-pills">
               <li class="nav-item">
-                <a class="nav-link ${filters.status === 'all' ? 'active' : ''}" href="${makeStatusUrl('all')}">
-                  All Status
-                </a>
+                <a class="nav-link ${filters.status === 'all' ? 'active' : ''}" href="${makeStatusUrl('all')}">All Status</a>
               </li>
               <li class="nav-item">
                 <a class="nav-link ${filters.status === 'delivered' || filters.status === 'sent' ? 'active' : ''}" href="${makeStatusUrl('delivered')}">
-                  <i class="fa fa-check-circle mr-1 text-success"></i> Delivered
+                  <i class="fa fa-check-circle mr-1 text-success"></i>Delivered
                 </a>
               </li>
               <li class="nav-item">
                 <a class="nav-link ${filters.status === 'failed' ? 'active' : ''}" href="${makeStatusUrl('failed')}">
-                  <i class="fa fa-times-circle mr-1 text-danger"></i> Failed
+                  <i class="fa fa-times-circle mr-1 text-danger"></i>Failed
                 </a>
               </li>
             </ul>
           </div>
 
-          <div class="text-muted font-weight-500" style="font-size:13px;">
-            Showing 25 rows per page
+          <div class="ml-page-meta">
+            Showing <strong>${startRowIdx}</strong>–<strong>${endRowIdx}</strong> of <strong>${totalRecords}</strong>
           </div>
         </div>
 
         <!-- Table Card -->
-        <div class="card shadow-sm">
+        <div class="card shadow-sm ml-table-card">
           <div class="card-body p-0">
             <div class="table-responsive">
               <table class="table table-bordered table-striped table-hover m-0">
                 <thead>
                   <tr>
-                    <th style="width:55px;" class="text-center">Sl No</th>
-                    <th style="min-width:170px;">User Name</th>
+                    <th style="width:52px;" class="text-center">Sl No</th>
+                    <th style="min-width:155px;">User Name</th>
                     <th style="min-width:150px;">User Number or Email</th>
-                    <th style="width:105px;" class="text-center">Platform</th>
-                    <th style="min-width:140px;">Msg Type</th>
-                    <th style="min-width:260px;">Msg Content</th>
-                    <th style="width:130px;" class="text-center">Delivery Status</th>
-                    <th style="width:160px;">Date Time</th>
-                    <th style="width:105px;" class="text-center">Action</th>
+                    <th style="width:95px;" class="text-center">Platform</th>
+                    <th style="min-width:130px;">Msg Type</th>
+                    <th style="min-width:250px;">Msg Content</th>
+                    <th style="width:120px;" class="text-center">Delivery Status</th>
+                    <th style="width:150px;">Date Time</th>
+                    <th style="width:88px;" class="text-center">Action</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -907,7 +848,7 @@ module.exports = function createAdminUserSendMsgLogPage({
               </table>
             </div>
           </div>
-          <div class="card-footer bg-white">
+          <div class="card-footer bg-white ml-table-footer">
             ${paginationHtml}
           </div>
         </div>
@@ -1115,11 +1056,217 @@ module.exports = function createAdminUserSendMsgLogPage({
 </body>
 </html>`;
 
-    const fullPage = await addPanelChrome(html, {
-      role: 'admin',
-      userId: admin.id,
-      db,
-      currentPath: '/admin/reports/user-send-msg-log',
+    const mainStart = html.indexOf('<main class="main-content py-4">');
+    const modalStart = html.indexOf('<!-- Modal for Viewing Full Message -->');
+    const scriptStart = html.indexOf('<script src="/assets/js/jquery-3.5.1.min.js"></script>');
+    let bodyHtml = '';
+    if (mainStart >= 0) {
+      const mainClose = html.indexOf('</main>', mainStart);
+      if (mainClose >= 0) {
+        bodyHtml += html.slice(mainStart, mainClose + '</main>'.length);
+      }
+    }
+    if (modalStart >= 0) {
+      if (scriptStart >= modalStart) bodyHtml += html.slice(modalStart, scriptStart);
+      else bodyHtml += html.slice(modalStart, html.indexOf('</body>'));
+    }
+    if (scriptStart >= 0) {
+      const scriptSection = html.slice(scriptStart, html.indexOf('</body>', scriptStart));
+      const scripts = scriptSection.match(/<script\b[^>]*>[\s\S]*?<\/script>/gi) || [];
+      bodyHtml += scripts.join('\n');
+    }
+
+    const fullPage = renderAdminShellPage({
+      title: 'Message Logs - Admin Panel',
+      activePath: '/admin/extra/message-logs',
+      websiteName: 'Easy Recharge Solution',
+      adminName: admin.name || admin.username || 'Admin',
+      bodyHtml,
+      extraCss: `
+        .dash-main { max-width: none; padding: 6px 12px 12px 90px; }
+        .dash-topbar { margin-bottom: 6px; }
+        .main-content { width: 100%; min-height: 0; padding: 0 !important; }
+        .container-fluid { max-width: none; padding-left: 0 !important; padding-right: 0 !important; }
+
+        .ml-filter-card {
+          background: linear-gradient(145deg, rgba(255,255,255,0.96), rgba(241,245,249,0.92));
+          border: 1px solid rgba(148,163,184,0.28);
+          border-radius: 10px;
+          box-shadow: 0 4px 12px rgba(15,23,42,0.06), inset 0 1px 0 rgba(255,255,255,0.9);
+          padding: 5px 10px 7px;
+          margin-bottom: 6px;
+        }
+        .ml-filter-top {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+          padding-bottom: 4px;
+          margin-bottom: 5px;
+          border-bottom: 1px solid #e2e8f0;
+        }
+        .ml-filter-title {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          font-size: 13px;
+          font-weight: 800;
+          color: #0f172a;
+          line-height: 1.2;
+        }
+        .ml-date-chip {
+          font-size: 10px;
+          font-weight: 700;
+          color: #0369a1;
+          background: #e0f2fe;
+          border: 1px solid #bae6fd;
+          border-radius: 999px;
+          padding: 1px 7px;
+        }
+        .ml-top-actions { display: flex; align-items: center; gap: 6px; }
+        .ml-btn-xs {
+          height: 24px !important;
+          line-height: 22px !important;
+          padding: 0 9px !important;
+          font-size: 11px !important;
+          font-weight: 700 !important;
+          border-radius: 6px !important;
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
+        }
+
+        .ml-filter-form {
+          display: grid;
+          grid-template-columns: minmax(115px,0.9fr) minmax(115px,0.9fr) minmax(130px,1.15fr) minmax(135px,1.2fr) minmax(105px,0.9fr) minmax(115px,0.95fr) auto;
+          gap: 6px;
+          align-items: end;
+        }
+        .ml-field { min-width: 0; }
+        .filter-label {
+          display: block;
+          font-size: 10px;
+          font-weight: 700;
+          text-transform: uppercase;
+          letter-spacing: 0.3px;
+          color: #475569;
+          margin-bottom: 2px;
+          line-height: 1.1;
+          white-space: nowrap;
+        }
+        .ml-filter-form .form-control,
+        .ml-filter-form .custom-select {
+          height: 27px;
+          min-height: 27px;
+          padding: 2px 7px;
+          font-size: 12px;
+          line-height: 1.2;
+          border-radius: 6px;
+          border: 1px solid #cbd5e1;
+          background-color: #fff;
+        }
+        .ml-field-actions {
+          display: flex;
+          align-items: center;
+          gap: 5px;
+        }
+        .ml-btn-filter, .ml-btn-reset {
+          height: 27px !important;
+          line-height: 25px !important;
+          padding: 0 11px !important;
+          font-size: 11.5px !important;
+          font-weight: 700 !important;
+          border-radius: 6px !important;
+          white-space: nowrap;
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
+        }
+        .ml-btn-filter {
+          background: linear-gradient(135deg, #0284c7, #2563eb);
+          border-color: #0284c7;
+        }
+
+        .ml-tabs-bar {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          justify-content: space-between;
+          gap: 6px;
+          margin-bottom: 6px;
+        }
+        .ml-tabs-group {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          gap: 6px;
+        }
+        .ml-pills {
+          background: rgba(255,255,255,0.92);
+          border: 1px solid #dbe4f0;
+          border-radius: 7px;
+          padding: 2px;
+          box-shadow: 0 1px 4px rgba(15,23,42,0.04);
+        }
+        .ml-pills .nav-link {
+          padding: 3px 9px;
+          font-size: 11.5px;
+          font-weight: 600;
+          line-height: 1.25;
+          border-radius: 5px;
+          color: #334155;
+        }
+        .ml-pills .nav-link.active {
+          background: linear-gradient(135deg, #0284c7, #2563eb);
+          color: #fff;
+        }
+        .ml-pills .nav-link.active i { color: #fff !important; }
+        .ml-page-meta {
+          font-size: 11.5px;
+          color: #475569;
+          font-weight: 600;
+        }
+
+        .ml-table-card {
+          border: 1px solid #dbe4f0;
+          border-radius: 10px;
+          box-shadow: 0 4px 14px rgba(15,23,42,0.06);
+          margin-bottom: 8px;
+          overflow: hidden;
+        }
+        .table { margin-bottom: 0 !important; }
+        .table thead th {
+          background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
+          color: #fff;
+          font-size: 11px;
+          font-weight: 700;
+          letter-spacing: 0.2px;
+          padding: 6px 8px;
+          border-color: #1e293b;
+          vertical-align: middle;
+        }
+        .table tbody td {
+          padding: 5px 8px;
+          font-size: 12px;
+          vertical-align: middle;
+          line-height: 1.25;
+        }
+        .table-striped tbody tr:nth-of-type(odd) { background: #f8fafc; }
+        .table-hover tbody tr:hover { background: #eff6ff; }
+        .ml-table-footer { padding: 6px 10px !important; border-top: 1px solid #e2e8f0; }
+        .pagination .page-link { padding: 3px 8px; font-size: 11.5px; }
+        .pagination .page-item.active .page-link { background: #0284c7; border-color: #0284c7; }
+        #msgDetailModal .modal-content { border-radius: 8px; }
+
+        @media (max-width: 1180px) {
+          .ml-filter-form { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+          .ml-field-actions { grid-column: 1 / -1; justify-content: flex-end; }
+        }
+        @media (max-width: 991px) {
+          .dash-main { padding: 6px 10px 12px; }
+          .ml-filter-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+      `,
     });
 
     response.writeHead(200, {
@@ -1175,7 +1322,7 @@ module.exports = function createAdminUserSendMsgLogPage({
         db,
         decryptServiceConfig,
         toEmail: recipient,
-        subject: subject || 'Exchange Portal Notification',
+        subject: subject || 'Recharge Portal Notification',
         text: hasHtml ? content.replace(/<[^>]+>/g, '').trim() : content,
         html: hasHtml ? content : undefined,
       });

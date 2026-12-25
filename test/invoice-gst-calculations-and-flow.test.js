@@ -119,65 +119,37 @@ test('Admin Invoice Page - Color Contrast & Table Column Structure', async () =>
     formatMinorUnits: (v) => (Number(v || 0) / 100).toFixed(2),
   });
 
-  // 1. Seller Tab View
-  let sellerHtml = '';
+  // Buyer Invoice View
+  let buyerHtml = '';
   await sendAdminInvoicePage({ id: 'admin-1', role: 'admin' }, {
     writeHead: () => {},
-    end: (html) => { sellerHtml = html; },
-  }, new URLSearchParams('tab=seller&year=2026&month=09'));
+    end: (html) => { buyerHtml = html; },
+  }, new URLSearchParams('year=2026&month=09'));
 
-  // Check Top Black Box Strip (Logo & Logout Button) & Horizontal Menu Bar
-  assert.ok(sellerHtml.includes('id="exchange-fixed-strip"'), 'Must render top fixed black strip');
-  assert.ok(sellerHtml.includes('exchange-brand-img'), 'Must include brand logo in top strip');
-  assert.ok(sellerHtml.includes('id="logout-button"'), 'Must include Logout button in top strip');
-  assert.ok(sellerHtml.includes('class="horizontalMenu'), 'Must include horizontal menu bar');
-  assert.ok(sellerHtml.indexOf('id="exchange-fixed-strip"') < sellerHtml.lastIndexOf('</body>'), 'Top strip must be injected into HTML body, not inside script');
+  // Check Top Black Box Strip (Clean Title & Logout Button, No Exchange Logo) & Horizontal Menu Bar
+  assert.ok(buyerHtml.includes('id="exchange-fixed-strip"'), 'Must render top fixed black strip');
+  assert.ok(!buyerHtml.includes('exchange-brand-img'), 'Must omit removed Exchange brand logo');
+  assert.ok(buyerHtml.includes('exchange-brand-text'), 'Must show panel brand label in top strip');
+  assert.ok(buyerHtml.includes('id="logout-button"'), 'Must include Logout button in top strip');
+  assert.ok(buyerHtml.includes('class="horizontalMenu'), 'Must include horizontal menu bar');
+  assert.ok(buyerHtml.indexOf('id="exchange-fixed-strip"') < buyerHtml.lastIndexOf('</body>'), 'Top strip must be injected into HTML body, not inside script');
 
   // Verify scripts compile with zero syntax errors
   const scriptRegex = /<script(?:\s+[^>]*)?>([\s\S]*?)<\/script>/gi;
   let match;
-  while ((match = scriptRegex.exec(sellerHtml)) !== null) {
+  while ((match = scriptRegex.exec(buyerHtml)) !== null) {
     const code = match[1].trim();
     if (code) {
       assert.doesNotThrow(() => new Function(code), 'All inline scripts must compile without syntax errors');
     }
   }
 
-  // Check Tab Contrast Styling
-  assert.ok(sellerHtml.includes('invoice-tab-btn'), 'Should use modern invoice-tab-btn classes');
-  assert.ok(sellerHtml.includes('background: #1e3a8a !important;') && sellerHtml.includes('color: #ffffff !important;'), 'Active tab button must have high-contrast deep blue background and white text');
-  assert.ok(sellerHtml.includes('background: #ffffff !important;') && sellerHtml.includes('color: #334155 !important;'), 'Inactive tab button must have clean white background with clear dark text');
-
-  // Check Seller Table Headers
-  assert.ok(sellerHtml.includes('Year</th>'), 'Must have Year column');
-  assert.ok(sellerHtml.includes('Month</th>'), 'Must have Month column');
-  assert.ok(sellerHtml.includes('Seller Name</th>'), 'Must have Seller Name column');
-  assert.ok(sellerHtml.includes('Seller GST No</th>'), 'Must have Seller GST No column');
-  assert.ok(sellerHtml.includes('Taxable Amount</th>'), 'Must have Taxable Amount column');
-  assert.ok(sellerHtml.includes('CGST Amt</th>'), 'Must have CGST Amt column');
-  assert.ok(sellerHtml.includes('SGST Amt</th>'), 'Must have SGST Amt column');
-  assert.ok(sellerHtml.includes('IGST Amt</th>'), 'Must have IGST Amt column');
-  assert.ok(sellerHtml.includes('Invoice Amount</th>'), 'Must have Invoice Amount column');
-  assert.ok(sellerHtml.includes('Status</th>'), 'Must have Status column');
-  assert.ok(sellerHtml.includes('Added Date</th>'), 'Must have Added Date column');
-  assert.ok(sellerHtml.includes('Updated Date</th>'), 'Must have Updated Date column');
-  assert.ok(sellerHtml.includes('Action / View</th>'), 'Must have Action / View column');
-
-  // Check Row values & Status
-  assert.ok(sellerHtml.includes('Goyal Telecom'), 'Must show seller name');
-  assert.ok(sellerHtml.includes('09AABCU9603R1ZX'), 'Must show GST number');
-  assert.ok(sellerHtml.includes('₹100000.00'), 'Must show taxable amount');
-  assert.ok(sellerHtml.includes('₹9000.00'), 'Must show CGST/SGST amounts for UP seller');
-  assert.ok(sellerHtml.includes('₹118000.00'), 'Must show invoice amount');
-  assert.ok(sellerHtml.includes('Waiting for Approval'), 'Must show Waiting for Approval status for uploaded invoice');
-
-  // 2. Buyer Tab View
-  let buyerHtml = '';
-  await sendAdminInvoicePage({ id: 'admin-1', role: 'admin' }, {
-    writeHead: () => {},
-    end: (html) => { buyerHtml = html; },
-  }, new URLSearchParams('tab=buyer&year=2026&month=09'));
-
+  // Check Buyer Tab Contrast & Columns
+  assert.ok(buyerHtml.includes('invoice-tab-btn'), 'Should use modern invoice-tab-btn classes');
+  assert.ok(buyerHtml.includes('background: #1e3a8a !important;') && buyerHtml.includes('color: #ffffff !important;'), 'Active tab button must have high-contrast deep blue background and white text');
+  assert.ok(buyerHtml.includes('Buyer Name</th>'), 'Must have Buyer Name column');
+  assert.ok(buyerHtml.includes('Buyer GST No</th>'), 'Must have Buyer GST No column');
+  assert.ok(!buyerHtml.includes('Seller GST Invoice'), 'Seller GST tab must be removed');
   assert.ok(buyerHtml.includes('selectAllBuyers'), 'Buyer view must include selectAll checkbox for bulk approve');
   assert.ok(buyerHtml.includes('btnBulkApproveBuyers'), 'Buyer view must have Approve Selected button');
   assert.ok(buyerHtml.includes('Amit Kumar'), 'Must show buyer name');
@@ -186,9 +158,9 @@ test('Admin Invoice Page - Color Contrast & Table Column Structure', async () =>
   assert.ok(buyerHtml.includes('btn-approve-buyer'), 'Must have single Approve button for pending buyer');
 });
 
-test('User Invoice Page - Seller and Buyer Workflows & Approval Gate', async () => {
+test('User Invoice Page - Buyer Workflows & Approval Gate', async () => {
   const mockDb = {
-    query: async (sql, params) => {
+    query: async (sql) => {
       if (sql.includes('SELECT state FROM users WHERE role = \'admin\'')) {
         return { rows: [{ state: 'Uttar Pradesh' }] };
       }
@@ -214,28 +186,6 @@ test('User Invoice Page - Seller and Buyer Workflows & Approval Gate', async () 
           rowCount: 1,
         };
       }
-      if (sql.includes('FROM seller_gst_invoices')) {
-        return {
-          rows: [
-            {
-              id: 's-inv-1',
-              month_year: '2026-09',
-              redeem_amount_minor: '11800000',
-              taxable_amount_minor: '10000000',
-              cgst_amount_minor: '900000',
-              sgst_amount_minor: '900000',
-              igst_amount_minor: '0',
-              status: 'pending',
-              created_at: new Date('2026-10-01T00:00:00Z').toISOString(),
-              updated_at: new Date('2026-10-01T00:00:00Z').toISOString(),
-              user_name: 'Seller User',
-              username: 'seller01',
-              gst_number: '09AABCU9603R1ZX',
-            },
-          ],
-          rowCount: 1,
-        };
-      }
       return { rows: [], rowCount: 0 };
     },
   };
@@ -245,7 +195,6 @@ test('User Invoice Page - Seller and Buyer Workflows & Approval Gate', async () 
     formatMinorUnits: (v) => (Number(v || 0) / 100).toFixed(2),
   });
 
-  // 1. Buyer panel: When invoice is pending approval, buyer cannot download and sees pending notice
   let buyerHtml = '';
   await sendUserInvoicePage({ id: 'u-1', name: 'Buyer User', username: 'buyer01', role: 'user' }, 'buyer-gst', {
     writeHead: () => {},
@@ -255,15 +204,4 @@ test('User Invoice Page - Seller and Buyer Workflows & Approval Gate', async () 
   assert.ok(buyerHtml.includes('Invoice Pending Admin Approval'), 'Must display pending admin approval notice to buyer');
   assert.ok(buyerHtml.includes('pending confirmation from Admin'), 'Must inform buyer that invoice is awaiting admin verification');
   assert.ok(buyerHtml.includes('Available After Approval'), 'Actions must show Available After Approval when pending');
-
-  // 2. Seller panel: Shows pending status and Upload Invoice action
-  let sellerHtml = '';
-  await sendUserInvoicePage({ id: 'u-2', name: 'Seller User', username: 'seller01', role: 'user' }, 'seller-gst', {
-    writeHead: () => {},
-    end: (html) => { sellerHtml = html; },
-  }, new URLSearchParams('year=2026&month=09'));
-
-  assert.ok(sellerHtml.includes('Upload Invoice'), 'Seller must have Upload Invoice button');
-  assert.ok(sellerHtml.includes('Pending'), 'Seller status must show Pending before upload');
-  assert.ok(sellerHtml.includes('uploadInvoiceModal'), 'Seller page must have upload invoice modal');
 });

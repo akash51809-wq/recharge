@@ -152,3 +152,95 @@ test('Admin User List Page - Uses compact top layout to free vertical space', as
   assert.match(capturedHtml, /Test User/);
   assert.match(capturedHtml, /userFiltersFormWrap/);
 });
+
+test('Admin Add Users Page - Compact Reference Layout, Validation & DB Creation Flow', async () => {
+  const createAdminUserAddPage = require('../pages/admin-user-add');
+  const executedSql = [];
+  const mockClient = {
+    query: async (sql, params) => {
+      executedSql.push({ sql, params });
+      if (sql.includes('SELECT id FROM users') && sql.includes('deleted_at IS NULL')) {
+        return { rowCount: 0, rows: [] };
+      }
+      if (sql.includes('INSERT INTO users')) {
+        return {
+          rowCount: 1,
+          rows: [{
+            id: 'aaaa1111-2222-4333-8444-555566667777',
+            username: params[0],
+            name: params[1],
+            business_name: params[2],
+            status: params[12],
+            email: params[3],
+          }],
+        };
+      }
+      return { rowCount: 1, rows: [] };
+    },
+    release: () => {},
+  };
+
+  const mockDb = {
+    query: async (sql) => {
+      if (sql.includes('FROM users')) {
+        return { rowCount: 1, rows: [{ id: 'bbbb1111-2222-4333-8444-555566667777', username: '9988776655', name: 'Parent Partner', business_name: 'Parent Firm' }] };
+      }
+      return { rowCount: 0, rows: [] };
+    },
+    connect: async () => mockClient,
+  };
+
+  let jsonRes = null;
+  const { sendAdminUserAddPage, handleAdminCreateUser } = createAdminUserAddPage({
+    db: mockDb,
+    encryptMobile: (m) => Buffer.from(m),
+    normalizeIndianMobile: (m) => {
+      const d = String(m || '').replace(/\D/g, '').slice(-10);
+      if (d.length !== 10) throw new Error('Invalid mobile');
+      return d;
+    },
+    lookupMobile: (m) => `hash_${m}`,
+    argon2: { argon2id: 2, hash: async (p) => `hashed_${p}` },
+    sendJson: (_res, code, body) => { jsonRes = { code, body }; },
+    httpError: (msg, code) => Object.assign(new Error(msg), { statusCode: code }),
+  });
+
+  let addHtml = '';
+  await sendAdminUserAddPage(
+    { id: 'adm-1', username: 'admin', role: 'admin' },
+    { writeHead: () => {}, end: (c) => { addHtml = String(c); } },
+  );
+
+  // Verify compact theme + sections + no AEPS dual wallet
+  assert.ok(addHtml.includes('id="dashSidebar"'), 'Uses Dashboard left sidebar');
+  assert.ok(addHtml.includes('Company Details') && addHtml.includes('Personal Details') && addHtml.includes('Bank Details'), 'Has 3 detail cards');
+  assert.ok(addHtml.includes('KYC Details') && addHtml.includes('Low Balance Alert Settings'), 'Has KYC and Alert sections');
+  assert.ok(addHtml.includes('> Save</button>') && addHtml.includes('> Reset</button>'), 'Has Save and Reset buttons');
+  assert.ok(!addHtml.includes('Capping Balance AEPS'), 'Omits removed dual-wallet AEPS field');
+
+  await handleAdminCreateUser({}, {}, {
+    userType: 'API',
+    cappingBalance: '5000',
+    accountType: 'P2P',
+    status: 'active',
+    firmName: 'Demo Recharge Tech',
+    address: '12 MG Road',
+    city: 'Pune',
+    state: 'Maharashtra',
+    pincode: '411001',
+    personName: 'Rahul Sharma',
+    email: 'rahul@example.com',
+    mobile: '9876543210',
+    ifscCode: 'HDFC0001234',
+    panNumber: 'ABCDE1234F',
+    aadharNumber: '123456789012',
+    firstAlert: '100000',
+  });
+
+  assert.strictEqual(jsonRes.code, 201);
+  assert.strictEqual(jsonRes.body.ok, true);
+  assert.strictEqual(jsonRes.body.user.username, '9876543210');
+  assert.ok(executedSql.some((q) => q.sql.includes('INSERT INTO users')), 'Inserts user record');
+  assert.ok(executedSql.some((q) => q.sql.includes('INSERT INTO wallets')), 'Creates unified INR wallet');
+  assert.ok(executedSql.some((q) => q.sql.includes('INSERT INTO user_kyc')), 'Saves KYC record');
+});

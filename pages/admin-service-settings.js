@@ -78,7 +78,7 @@ module.exports = function createAdminServiceSettingsPage({
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Service Settings &amp; Plan API - Exchange Admin</title>
+  <title>Service Settings &amp; Plan API - Admin Panel</title>
   <link rel="stylesheet" href="/assets/plugins/bootstrap/css/bootstrap.css">
   <link rel="stylesheet" href="/assets/css/style.css">
   <link rel="stylesheet" href="/assets/css/dark.css">
@@ -459,7 +459,6 @@ module.exports = function createAdminServiceSettingsPage({
                     <li><a href="/admin/payment/fund-request">Fund Request</a></li>
                   </ul>
                 </li>
-                <li><a href="/admin/seller-api/requests">Request API Approval</a></li>
                 <li><a href="#" class="sub-icon">Settings <i class="fa fa-angle-down"></i></a>
                   <ul class="sub-menu">
                     <li><a href="/admin/settings/create-operator">Create Operator</a></li>
@@ -501,9 +500,6 @@ module.exports = function createAdminServiceSettingsPage({
                 </button>
                 <button type="button" class="settings-tab-btn" data-target="#tabPlanApi">
                   <i class="fa fa-search"></i> PLAN API
-                </button>
-                <button type="button" class="settings-tab-btn" data-target="#tabMarginDiff">
-                  <i class="fa fa-percent"></i> Margin Difference
                 </button>
                 <button type="button" class="settings-tab-btn" data-target="#tabSms">
                   <i class="fa fa-commenting-o"></i> SMS Gateway
@@ -658,118 +654,6 @@ module.exports = function createAdminServiceSettingsPage({
                       </div>
                     </div>
 
-                    <!-- 4b. Seller Dispute Lien Multiplier -->
-                    <div class="general-list-item">
-                      <div class="general-item-left">
-                        <div class="general-toggle-box">
-                          <span class="badge badge-warning px-2 py-1 font-weight-bold" style="background:#f59e0b;color:#fff;"><i class="fa fa-shield"></i></span>
-                        </div>
-                        <div class="general-item-content">
-                          <h6 class="general-item-title">
-                            <i class="fa fa-lock text-warning"></i> Seller Dispute Lien Multiplier
-                          </h6>
-                          <p class="general-item-desc">
-                            Multiplier of the recharge amount frozen (held on lien) on the seller's wallet when a dispute is raised. (e.g. if set to 3 and recharge is Rs 100, Rs 300 will be held on lien). If the dispute is rejected, the entire frozen amount is released.
-                          </p>
-                        </div>
-                      </div>
-                      <div class="general-item-controls">
-                        <div class="input-group input-group-sm" style="max-width: 175px;">
-                          <input type="number" id="disputeLienMultiplier" class="form-control font-weight-bold text-center" value="1.0" min="1.0" max="20.0" step="0.5">
-                          <div class="input-group-append">
-                            <span class="input-group-text font-weight-bold">X Times</span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    <!-- 4c. Dispute Refund Lien Retention Days -->
-                    <div class="general-list-item">
-                      <div class="general-item-left">
-                        <div class="general-toggle-box">
-                          <span class="badge badge-info px-2 py-1 font-weight-bold" style="background:#0ea5e9;color:#fff;"><i class="fa fa-clock-o"></i></span>
-                        </div>
-                        <div class="general-item-content">
-                          <h6 class="general-item-title">
-                            <i class="fa fa-history text-info"></i> Dispute Refund Lien Retention Days
-                          </h6>
-                          <p class="general-item-desc">
-                            When a disputed recharge is accepted and refunded, hold the lien amount on the seller's wallet for this many days before it is automatically released.
-                          </p>
-                        </div>
-                      </div>
-                      <div class="general-item-controls">
-                        <div class="input-group input-group-sm" style="max-width: 175px;">
-                          <input type="number" id="disputeRefundLienDays" class="form-control font-weight-bold text-center" value="7" min="0" max="365">
-                          <div class="input-group-append">
-                            <span class="input-group-text font-weight-bold">Days</span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    <!-- 4d. Seller Wallet Redeem Request Timing -->
-                    <div class="general-list-item">
-                      <div class="general-item-left">
-                        <div class="general-toggle-box">
-                          <span class="badge badge-primary px-2 py-1 font-weight-bold" style="background:#2563eb;color:#fff;"><i class="fa fa-money"></i></span>
-                        </div>
-                        <div class="general-item-content">
-                          <h6 class="general-item-title">
-                            <i class="fa fa-clock-o text-primary"></i> Seller Wallet Redeem Request Timing
-                          </h6>
-                          <p class="general-item-desc">
-                            Seller ke wallet ka balance stock sale (recharge success) hone ke utne minute baad hi redeem request (payout) lagega. Iska count per recharge hoga (Instant ya 0 min = bina delay ke turant).
-                          </p>
-                        </div>
-                      </div>
-                      <div class="general-item-controls">
-                        <div class="input-group input-group-sm" style="max-width: 230px;">
-                          <div class="input-group-prepend">
-                            <select id="sellerWalletRedeemMode" class="custom-select custom-select-sm font-weight-bold" style="border-top-right-radius:0;border-bottom-right-radius:0;">
-                              <option value="instant">Instant</option>
-                              <option value="delay">After Delay</option>
-                            </select>
-                          </div>
-                          <input type="number" id="sellerWalletRedeemMinutes" class="form-control font-weight-bold text-center" value="0" min="0" max="10080" placeholder="0">
-                          <div class="input-group-append">
-                            <span class="input-group-text font-weight-bold">Min</span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    <!-- 4e. Seller Wallet Exchange Timing -->
-                    <div class="general-list-item">
-                      <div class="general-item-left">
-                        <div class="general-toggle-box">
-                          <span class="badge badge-success px-2 py-1 font-weight-bold" style="background:#16a34a;color:#fff;"><i class="fa fa-exchange"></i></span>
-                        </div>
-                        <div class="general-item-content">
-                          <h6 class="general-item-title">
-                            <i class="fa fa-arrows-h text-success"></i> Seller Wallet Exchange Timing
-                          </h6>
-                          <p class="general-item-desc">
-                            Seller ke wallet ka balance stock sale (recharge success) hone ke utne minute baad hi seller to buyer wallet exchange hoga. Iska count per recharge hoga (Instant ya 0 min = bina delay ke turant).
-                          </p>
-                        </div>
-                      </div>
-                      <div class="general-item-controls">
-                        <div class="input-group input-group-sm" style="max-width: 230px;">
-                          <div class="input-group-prepend">
-                            <select id="sellerWalletExchangeMode" class="custom-select custom-select-sm font-weight-bold" style="border-top-right-radius:0;border-bottom-right-radius:0;">
-                              <option value="instant">Instant</option>
-                              <option value="delay">After Delay</option>
-                            </select>
-                          </div>
-                          <input type="number" id="sellerWalletExchangeMinutes" class="form-control font-weight-bold text-center" value="0" min="0" max="10080" placeholder="0">
-                          <div class="input-group-append">
-                            <span class="input-group-text font-weight-bold">Min</span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
                     <!-- 5. Notify Pending Txn After -->
                     <div class="general-list-item">
                       <div class="general-item-left">
@@ -785,7 +669,7 @@ module.exports = function createAdminServiceSettingsPage({
                             <i class="fa fa-whatsapp text-success"></i> Notify Pending Txn After
                           </h6>
                           <p class="general-item-desc">
-                            If a recharge assigned to a seller remains pending beyond the configured minutes, an automated WhatsApp reminder will be sent to the seller to clear the transaction.
+                            If a recharge remains pending beyond the configured minutes, an automated reminder is triggered so pending orders can be checked and cleared promptly.
                           </p>
                         </div>
                       </div>
@@ -814,7 +698,7 @@ module.exports = function createAdminServiceSettingsPage({
                             <i class="fa fa-ban text-danger"></i> Stop Rehit After
                           </h6>
                           <p class="general-item-desc">
-                            If the primary seller API fails after this duration, a Fail response is immediately returned to the buyer rather than re-hitting another seller.
+                            If the primary provider API fails after this duration, a Fail response is immediately returned to the buyer rather than re-hitting backup APIs.
                           </p>
                         </div>
                       </div>
@@ -823,35 +707,6 @@ module.exports = function createAdminServiceSettingsPage({
                           <input type="number" id="stopRehitAfterMinutes" class="form-control font-weight-bold text-center" value="2" min="1" max="60">
                           <div class="input-group-append">
                             <span class="input-group-text font-weight-bold">Minutes (Min)</span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    <!-- 6b. Fallback Sellers Count on 1st Seller Failure -->
-                    <div class="general-list-item">
-                      <div class="general-item-left">
-                        <div class="general-toggle-box">
-                          <label class="compact-switch" title="Toggle Fallback Sellers Count">
-                            <input type="checkbox" id="maxSellerRetryEnabled" checked>
-                            <span class="compact-slider"></span>
-                          </label>
-                          <span id="maxSellerRetryEnabledStatus" class="compact-switch-badge badge-on">ON</span>
-                        </div>
-                        <div class="general-item-content">
-                          <h6 class="general-item-title">
-                            <i class="fa fa-random text-primary"></i> Max Fallback Sellers After 1st Fail
-                          </h6>
-                          <p class="general-item-desc">
-                            1st maximum margin wale seller se recharge fail hone ke baad recharge kitne additional sellers ke paas jayega (sirf unhi sellers ke paas jinka margin buyer margin ke barabar ya usse zyada hai).
-                          </p>
-                        </div>
-                      </div>
-                      <div class="general-item-controls">
-                        <div class="input-group input-group-sm" style="max-width: 175px;">
-                          <input type="number" id="maxSellerRetryCount" class="form-control font-weight-bold text-center" value="3" min="0" max="50">
-                          <div class="input-group-append">
-                            <span class="input-group-text font-weight-bold">Sellers</span>
                           </div>
                         </div>
                       </div>
@@ -901,7 +756,7 @@ module.exports = function createAdminServiceSettingsPage({
                             <i class="fa fa-power-off text-danger"></i> API Disable After Number of Fail Txn
                           </h6>
                           <p class="general-item-desc">
-                            Automatically disables a seller API if it experiences consecutive (continuous) failures reaching this threshold. If even 1 transaction succeeds in between, the failure counter resets to 0.
+                            Automatically disables a Recharge API if it experiences consecutive failures reaching this threshold. If even 1 transaction succeeds in between, the failure counter resets to 0.
                           </p>
                         </div>
                       </div>
@@ -930,7 +785,7 @@ module.exports = function createAdminServiceSettingsPage({
                             <i class="fa fa-pause-circle text-warning"></i> API Disable After Number of Pending Txn
                           </h6>
                           <p class="general-item-desc">
-                            Agar kisi seller ke paas active pending transactions ki sankhya is limit tak ya usse zyada pahunchti hai, to seller ki API automatically inactive ho jayegi taaki us seller par mazeed orders hold na hon.
+                            If active pending transactions on a Recharge API reach or exceed this threshold, the API will be paused automatically until pending orders clear.
                           </p>
                         </div>
                       </div>
@@ -959,7 +814,7 @@ module.exports = function createAdminServiceSettingsPage({
                             <i class="fa fa-exclamation-triangle text-warning"></i> API Suspend After % on Refund Txn in a Day
                           </h6>
                           <p class="general-item-desc">
-                            Automatically suspends a seller API if the percentage of refunded/disputed transactions exceeds this limit within a 24-hour window.
+                            Automatically suspends a Recharge API if the percentage of refunded/disputed transactions exceeds this limit within a 24-hour window.
                           </p>
                         </div>
                       </div>
@@ -974,79 +829,13 @@ module.exports = function createAdminServiceSettingsPage({
                     </div>
 
                     <!-- ============================================== -->
-                    <!-- PAYOUT & FUND REQUEST SETTINGS SECTION -->
+                    <!-- FUND REQUEST SETTINGS SECTION -->
                     <!-- ============================================== -->
                     <div class="px-4 py-2 bg-light border-top border-bottom d-flex align-items-center">
                       <h6 class="mb-0 font-weight-bold text-dark">
-                        <i class="fa fa-money text-success mr-2"></i> Payout &amp; Fund Request Rules
+                        <i class="fa fa-money text-success mr-2"></i> Fund Request Rules
                       </h6>
-                      <span class="badge badge-success ml-2 px-2 py-1">Payout &amp; Fund Controls</span>
-                    </div>
-
-                    <!-- 10. Set Minimum & Maximum Payout Time Limit -->
-                    <div class="general-list-item">
-                      <div class="general-item-left">
-                        <div class="general-toggle-box">
-                          <label class="compact-switch" title="Toggle Payout Request Time Window">
-                            <input type="checkbox" id="payoutTimeWindowEnabled">
-                            <span class="compact-slider"></span>
-                          </label>
-                          <span id="payoutTimeWindowEnabledStatus" class="compact-switch-badge badge-off">OFF</span>
-                        </div>
-                        <div class="general-item-content">
-                          <h6 class="general-item-title">
-                            <i class="fa fa-clock-o text-primary"></i> Set Minimum &amp; Maximum Payout Time Limit (Time Window)
-                          </h6>
-                          <p class="general-item-desc">
-                            Admin morning aur night ka time set karega. User sirf isi time ke beech payout request laga sakta hai. Uske alawa request lagane par user ko error popup show hoga: <code>Plz make payment request between [Start Time] to [End Time]</code>.
-                          </p>
-                        </div>
-                      </div>
-                      <div class="general-item-controls">
-                        <div class="d-flex align-items-center">
-                          <div class="mr-2">
-                            <label class="small text-muted font-weight-bold mb-0 d-block">Start Time (Morning)</label>
-                            <input type="time" id="payoutStartTime" class="form-control form-control-sm font-weight-bold" value="09:00">
-                          </div>
-                          <div>
-                            <label class="small text-muted font-weight-bold mb-0 d-block">End Time (Night)</label>
-                            <input type="time" id="payoutEndTime" class="form-control form-control-sm font-weight-bold" value="22:00">
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    <!-- 11. Payout Amount List (Min & Max Payout Amount) -->
-                    <div class="general-list-item">
-                      <div class="general-item-left">
-                        <div class="general-toggle-box">
-                          <label class="compact-switch" title="Toggle Payout Amount Limits">
-                            <input type="checkbox" id="payoutAmountLimitEnabled">
-                            <span class="compact-slider"></span>
-                          </label>
-                          <span id="payoutAmountLimitEnabledStatus" class="compact-switch-badge badge-off">OFF</span>
-                        </div>
-                        <div class="general-item-content">
-                          <h6 class="general-item-title">
-                            <i class="fa fa-inr text-success"></i> Payout Amount Limit (Minimum &amp; Maximum)
-                          </h6>
-                          <p class="general-item-desc">
-                            User sirf is minimum aur maximum amount ke beech hi payout request laga sakta hai. Ye amount limit user ko payout request page par show hogi.
-                          </p>
-                        </div>
-                      </div>
-                      <div class="general-item-controls">
-                        <div class="d-flex align-items-center">
-                          <div class="input-group input-group-sm mr-2" style="max-width: 140px;">
-                            <div class="input-group-prepend"><span class="input-group-text font-weight-bold">Min ₹</span></div>
-                            <input type="number" id="payoutMinAmount" class="form-control font-weight-bold text-center" value="100" min="1" step="1">
-                          </div>
-                          <div class="input-group input-group-sm" style="max-width: 150px;">
-                            <div class="input-group-prepend"><span class="input-group-text font-weight-bold">Max ₹</span></div>
-                            <input type="number" id="payoutMaxAmount" class="form-control font-weight-bold text-center" value="50000" min="1" step="1">
-                          </div>
-                        </div>
-                      </div>
+                      <span class="badge badge-success ml-2 px-2 py-1">Wallet Topup Controls</span>
                     </div>
 
                     <!-- 12. Set Minimum Fund Request Amount -->
@@ -1064,7 +853,7 @@ module.exports = function createAdminServiceSettingsPage({
                             <i class="fa fa-plus-circle text-info"></i> Set Minimum Fund Request Amount
                           </h6>
                           <p class="general-item-desc">
-                            Admin jo minimum amount set karega user usse kam amount ka fund request nahi add kar sakta. Maximum ka koi limit nahi hoga. User fund request page me ye minimum amount show hoga.
+                            Users cannot submit a wallet topup fund request below this configured minimum amount.
                           </p>
                         </div>
                       </div>
@@ -1072,72 +861,6 @@ module.exports = function createAdminServiceSettingsPage({
                         <div class="input-group input-group-sm" style="max-width: 175px;">
                           <div class="input-group-prepend"><span class="input-group-text font-weight-bold">Min ₹</span></div>
                           <input type="number" id="fundRequestMinAmount" class="form-control font-weight-bold text-center" value="100" min="1" step="1">
-                        </div>
-                      </div>
-                    </div>
-
-                    <!-- 13. Set Charges for Payout (IMPS, NEFT, RTGS) -->
-                    <div class="general-list-item">
-                      <div class="general-item-left">
-                        <div class="general-toggle-box">
-                          <label class="compact-switch" title="Toggle Payout Charges">
-                            <input type="checkbox" id="payoutChargesEnabled">
-                            <span class="compact-slider"></span>
-                          </label>
-                          <span id="payoutChargesEnabledStatus" class="compact-switch-badge badge-off">OFF</span>
-                        </div>
-                        <div class="general-item-content">
-                          <h6 class="general-item-title">
-                            <i class="fa fa-percent text-danger"></i> Set Charges for Payout (IMPS, NEFT, RTGS)
-                          </h6>
-                          <p class="general-item-desc">
-                            Admin IMPS, NEFT aur RTGS ke liye payout transaction charges add karega. Ye user redeem request me show hoga aur user is limit ko minus karke hi payment request laga sakega (jaise IMPS charge ₹5 aur fund balance ₹8000 hai, to user max ₹7995 ki request laga sakega aur wallet se total ₹8000 debit hoga).
-                          </p>
-                        </div>
-                      </div>
-                      <div class="general-item-controls">
-                        <div class="d-flex align-items-center flex-wrap">
-                          <div class="input-group input-group-sm mr-2 mb-1" style="max-width: 130px;">
-                            <div class="input-group-prepend"><span class="input-group-text font-weight-bold">IMPS ₹</span></div>
-                            <input type="number" id="payoutChargeImps" class="form-control font-weight-bold text-center" value="5.00" min="0" step="0.01">
-                          </div>
-                          <div class="input-group input-group-sm mr-2 mb-1" style="max-width: 130px;">
-                            <div class="input-group-prepend"><span class="input-group-text font-weight-bold">NEFT ₹</span></div>
-                            <input type="number" id="payoutChargeNeft" class="form-control font-weight-bold text-center" value="3.00" min="0" step="0.01">
-                          </div>
-                          <div class="input-group input-group-sm mb-1" style="max-width: 130px;">
-                            <div class="input-group-prepend"><span class="input-group-text font-weight-bold">RTGS ₹</span></div>
-                            <input type="number" id="payoutChargeRtgs" class="form-control font-weight-bold text-center" value="10.00" min="0" step="0.01">
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    <!-- 14. Gap Time Between 2 Payout Requests -->
-                    <div class="general-list-item">
-                      <div class="general-item-left">
-                        <div class="general-toggle-box">
-                          <label class="compact-switch" title="Toggle Payout Request Cooldown Gap">
-                            <input type="checkbox" id="payoutCooldownEnabled">
-                            <span class="compact-slider"></span>
-                          </label>
-                          <span id="payoutCooldownEnabledStatus" class="compact-switch-badge badge-off">OFF</span>
-                        </div>
-                        <div class="general-item-content">
-                          <h6 class="general-item-title">
-                            <i class="fa fa-hourglass-half text-warning"></i> Gap Time Between 2 Payout Requests
-                          </h6>
-                          <p class="general-item-desc">
-                            Do payout requests ke beech ka cooldown time (minutes me). User is time gap ke andar doosra payout request add nahi kar sakta.
-                          </p>
-                        </div>
-                      </div>
-                      <div class="general-item-controls">
-                        <div class="input-group input-group-sm" style="max-width: 175px;">
-                          <input type="number" id="payoutCooldownMinutes" class="form-control font-weight-bold text-center" value="30" min="1" max="1440">
-                          <div class="input-group-append">
-                            <span class="input-group-text font-weight-bold">Minutes</span>
-                          </div>
                         </div>
                       </div>
                     </div>
@@ -1742,62 +1465,6 @@ module.exports = function createAdminServiceSettingsPage({
                     </div>
 
                   </div>
-
-                </div>
-              </div>
-            </div>
-
-            <!-- ========================================== -->
-            <!-- 4. MARGIN DIFFERENCE CONFIGURATION TAB -->
-            <!-- ========================================== -->
-            <div class="tab-pane" id="tabMarginDiff">
-              <div class="settings-panel-card">
-                <div class="settings-panel-header">
-                  <h5><i class="fa fa-percent text-success"></i> Margin Difference Configuration</h5>
-                  <div class="custom-control custom-switch custom-switch-lg">
-                    <input type="checkbox" class="custom-control-input" id="marginDiffEnabled" checked>
-                    <label class="custom-control-label" for="marginDiffEnabled" id="marginDiffEnabledLabel">Margin Difference Active</label>
-                  </div>
-                </div>
-                <div class="settings-panel-body">
-                  
-                  <div class="help-callout">
-                    <strong><i class="fa fa-info-circle"></i> Margin Difference Business Rule:</strong>
-                    <p class="mb-1">
-                      Available Stock me Buyer ko Seller dwara set kiye gaye commission se yeh <strong>Margin Difference</strong> kam hokar show hota hai aur Buyer ke recharge par yeh rate lagta hai.
-                    </p>
-                    <p class="mb-0 small text-muted">
-                      <em>Example:</em> Agar Seller ne commission <strong>4.00%</strong> set kiya hai aur yahan Margin Difference <strong>0.10%</strong> set hai, toh Available Stock me Buyer ko <strong>3.90%</strong> show hoga aur transaction 3.90% margin par process hoga.
-                    </p>
-                  </div>
-
-                  <form id="marginDiffForm">
-                    <div class="row">
-                      <div class="col-md-6 form-group">
-                        <label for="marginDifferencePercent" class="font-weight-bold">Margin Difference Percent (%) *</label>
-                        <div class="input-group">
-                          <input type="number" step="0.01" min="0" max="100" id="marginDifferencePercent" class="form-control font-weight-bold font-monospace" value="0.10" required>
-                          <div class="input-group-append">
-                            <span class="input-group-text font-weight-bold">%</span>
-                          </div>
-                        </div>
-                        <small class="form-text text-muted">Deducted from Seller's Commission when displaying Available Stock and processing Buyer recharges.</small>
-                      </div>
-
-                      <div class="col-md-6 form-group">
-                        <label for="marginDiffDescription" class="font-weight-bold">Description / System Note</label>
-                        <input type="text" id="marginDiffDescription" class="form-control" value="System margin difference deduction (Seller vs Buyer)">
-                        <small class="form-text text-muted">Internal note for reference.</small>
-                      </div>
-                    </div>
-
-                    <div class="d-flex justify-content-between align-items-center mt-3 pt-3 border-top">
-                      <button type="submit" class="btn btn-primary font-weight-bold" id="btnSaveMarginDiff">
-                        <i class="fa fa-save mr-1"></i> Save Margin Difference
-                      </button>
-                      <span class="text-muted small" id="marginDiffSaveStatus"></span>
-                    </div>
-                  </form>
 
                 </div>
               </div>
@@ -2541,36 +2208,10 @@ module.exports = function createAdminServiceSettingsPage({
           setVal('complainAcceptUnit', g.complainAcceptUnit || 'seconds');
           setSwitch('complainMaxAgeEnabled', g.complainMaxAgeEnabled !== false);
           setVal('complainMaxAgeDays', g.complainMaxAgeDays ?? 7);
-          setVal('disputeLienMultiplier', g.disputeLienMultiplier ?? 1.0);
-          setVal('disputeRefundLienDays', g.disputeRefundLienDays ?? 7);
-
-          const redeemMin = parseInt(g.sellerWalletRedeemDelayMinutes, 10) || 0;
-          setVal('sellerWalletRedeemMinutes', redeemMin);
-          const redeemModeSelect = document.getElementById('sellerWalletRedeemMode');
-          const redeemMinInput = document.getElementById('sellerWalletRedeemMinutes');
-          if (redeemModeSelect) {
-            redeemModeSelect.value = redeemMin > 0 ? 'delay' : 'instant';
-          }
-          if (redeemMinInput) {
-            redeemMinInput.disabled = (redeemMin <= 0);
-          }
-
-          const exchangeMin = parseInt(g.sellerWalletExchangeDelayMinutes, 10) || 0;
-          setVal('sellerWalletExchangeMinutes', exchangeMin);
-          const exchangeModeSelect = document.getElementById('sellerWalletExchangeMode');
-          const exchangeMinInput = document.getElementById('sellerWalletExchangeMinutes');
-          if (exchangeModeSelect) {
-            exchangeModeSelect.value = exchangeMin > 0 ? 'delay' : 'instant';
-          }
-          if (exchangeMinInput) {
-            exchangeMinInput.disabled = (exchangeMin <= 0);
-          }
           setSwitch('notifyPendingTxnEnabled', g.notifyPendingTxnEnabled !== false);
           setVal('notifyPendingTxnMinutes', g.notifyPendingTxnMinutes ?? 15);
           setSwitch('stopRehitAfterEnabled', g.stopRehitAfterEnabled !== false);
           setVal('stopRehitAfterMinutes', g.stopRehitAfterMinutes ?? 2);
-          setSwitch('maxSellerRetryEnabled', g.maxSellerRetryEnabled !== false);
-          setVal('maxSellerRetryCount', g.maxSellerRetryCount ?? 3);
           setSwitch('stopSameNumberAmountEnabled', g.stopSameNumberAmountEnabled !== false);
           setVal('stopSameNumberAmountMinutes', g.stopSameNumberAmountMinutes ?? 3);
           setSwitch('apiDisableFailTxnEnabled', g.apiDisableFailTxnEnabled !== false);
@@ -2579,20 +2220,8 @@ module.exports = function createAdminServiceSettingsPage({
           setVal('apiDisablePendingTxnCount', g.apiDisablePendingTxnCount ?? 5);
           setSwitch('apiSuspendRefundPercentEnabled', g.apiSuspendRefundPercentEnabled !== false);
           setVal('apiSuspendRefundPercent', g.apiSuspendRefundPercent ?? 25);
-          setSwitch('payoutTimeWindowEnabled', Boolean(g.payoutTimeWindowEnabled));
-          setVal('payoutStartTime', g.payoutStartTime || '09:00');
-          setVal('payoutEndTime', g.payoutEndTime || '22:00');
-          setSwitch('payoutAmountLimitEnabled', Boolean(g.payoutAmountLimitEnabled));
-          setVal('payoutMinAmount', g.payoutMinAmount ?? 100);
-          setVal('payoutMaxAmount', g.payoutMaxAmount ?? 50000);
           setSwitch('fundRequestMinAmountEnabled', Boolean(g.fundRequestMinAmountEnabled));
           setVal('fundRequestMinAmount', g.fundRequestMinAmount ?? 100);
-          setSwitch('payoutChargesEnabled', Boolean(g.payoutChargesEnabled));
-          setVal('payoutChargeImps', g.payoutChargeImps ?? 5.00);
-          setVal('payoutChargeNeft', g.payoutChargeNeft ?? 3.00);
-          setVal('payoutChargeRtgs', g.payoutChargeRtgs ?? 10.00);
-          setSwitch('payoutCooldownEnabled', Boolean(g.payoutCooldownEnabled));
-          setVal('payoutCooldownMinutes', g.payoutCooldownMinutes ?? 30);
           setSwitch('userInactivityAutoDisableEnabled', Boolean(g.userInactivityAutoDisableEnabled));
           setVal('userInactivityDays', g.userInactivityDays ?? 30);
           updateComplainDelayVisibility();
@@ -2686,24 +2315,6 @@ module.exports = function createAdminServiceSettingsPage({
           }
           if (document.getElementById('ezytmApiPassword')) {
             document.getElementById('ezytmApiPassword').value = p.apiPassword || 'amart@74';
-          }
-        }
-
-        // Populate Margin Difference
-        if (data.margin_difference || data.marginDifference) {
-          const m = data.margin_difference || data.marginDifference;
-          const mdSwitch = document.getElementById('marginDiffEnabled');
-          const mdLabel = document.getElementById('marginDiffEnabledLabel');
-          if (mdSwitch) mdSwitch.checked = m.isEnabled !== false;
-          if (mdLabel) {
-            mdLabel.textContent = (mdSwitch && mdSwitch.checked) ? 'Margin Difference Active' : 'Margin Difference Disabled';
-            mdLabel.style.color = (mdSwitch && mdSwitch.checked) ? '#16a34a' : '#64748b';
-          }
-          if (m.marginDifferencePercent !== undefined) {
-            document.getElementById('marginDifferencePercent').value = m.marginDifferencePercent;
-          }
-          if (m.description !== undefined) {
-            document.getElementById('marginDiffDescription').value = m.description;
           }
         }
 
@@ -3500,46 +3111,6 @@ module.exports = function createAdminServiceSettingsPage({
       });
     }
 
-    // Save Margin Difference Form
-    const marginDiffForm = document.getElementById('marginDiffForm');
-    const marginDiffSaveBtn = document.getElementById('btnSaveMarginDiff');
-    const marginDiffSaveStatus = document.getElementById('marginDiffSaveStatus');
-
-    if (marginDiffForm) {
-      marginDiffForm.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        marginDiffSaveBtn.disabled = true;
-        marginDiffSaveBtn.innerHTML = '<i class="fa fa-spinner fa-spin mr-1"></i> Saving...';
-        marginDiffSaveStatus.textContent = '';
-
-        const payload = {
-          isEnabled: marginDiffSwitch ? marginDiffSwitch.checked : true,
-          marginDifferencePercent: document.getElementById('marginDifferencePercent').value.trim(),
-          description: document.getElementById('marginDiffDescription').value.trim(),
-        };
-
-        try {
-          const res = await fetch('/api/admin/settings/services/margin-difference', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            credentials: 'same-origin',
-            body: JSON.stringify(payload),
-          });
-          const data = await res.json();
-          if (!res.ok) throw new Error(data.error || 'Failed to save Margin Difference settings.');
-          marginDiffSaveStatus.textContent = '✓ Saved successfully!';
-          marginDiffSaveStatus.className = 'text-success font-weight-bold';
-          setTimeout(() => marginDiffSaveStatus.textContent = '', 3000);
-        } catch (err) {
-          marginDiffSaveStatus.textContent = '✗ ' + err.message;
-          marginDiffSaveStatus.className = 'text-danger font-weight-bold';
-        } finally {
-          marginDiffSaveBtn.disabled = false;
-          marginDiffSaveBtn.innerHTML = '<i class="fa fa-save mr-1"></i> Save Margin Difference';
-        }
-      });
-    }
-
     // Test Plan API Operator Lookup
     const btnTestPlanApi = document.getElementById('btnTestPlanApi');
     const testPlanApiMobile = document.getElementById('testPlanApiMobile');
@@ -3705,16 +3276,11 @@ module.exports = function createAdminServiceSettingsPage({
       'complainMaxAgeEnabled',
       'notifyPendingTxnEnabled',
       'stopRehitAfterEnabled',
-      'maxSellerRetryEnabled',
       'stopSameNumberAmountEnabled',
       'apiDisableFailTxnEnabled',
       'apiDisablePendingTxnEnabled',
       'apiSuspendRefundPercentEnabled',
-      'payoutTimeWindowEnabled',
-      'payoutAmountLimitEnabled',
       'fundRequestMinAmountEnabled',
-      'payoutChargesEnabled',
-      'payoutCooldownEnabled',
       'userInactivityAutoDisableEnabled'
     ];
 
@@ -3750,36 +3316,6 @@ module.exports = function createAdminServiceSettingsPage({
       complainAcceptModeSelect.addEventListener('change', updateComplainDelayVisibility);
     }
 
-    const redeemModeSelect = document.getElementById('sellerWalletRedeemMode');
-    const redeemMinInput = document.getElementById('sellerWalletRedeemMinutes');
-    if (redeemModeSelect && redeemMinInput) {
-      redeemModeSelect.addEventListener('change', () => {
-        if (redeemModeSelect.value === 'instant') {
-          redeemMinInput.value = '0';
-          redeemMinInput.disabled = true;
-        } else {
-          if (parseInt(redeemMinInput.value, 10) <= 0) redeemMinInput.value = '5';
-          redeemMinInput.disabled = false;
-          redeemMinInput.focus();
-        }
-      });
-    }
-
-    const exchangeModeSelect = document.getElementById('sellerWalletExchangeMode');
-    const exchangeMinInput = document.getElementById('sellerWalletExchangeMinutes');
-    if (exchangeModeSelect && exchangeMinInput) {
-      exchangeModeSelect.addEventListener('change', () => {
-        if (exchangeModeSelect.value === 'instant') {
-          exchangeMinInput.value = '0';
-          exchangeMinInput.disabled = true;
-        } else {
-          if (parseInt(exchangeMinInput.value, 10) <= 0) exchangeMinInput.value = '5';
-          exchangeMinInput.disabled = false;
-          exchangeMinInput.focus();
-        }
-      });
-    }
-
     // Save General Settings
     const btnSaveGeneral = document.getElementById('btnSaveGeneralSettings');
     const generalSaveStatus = document.getElementById('generalSettingsSaveStatus');
@@ -3800,20 +3336,10 @@ module.exports = function createAdminServiceSettingsPage({
           complainAcceptUnit: document.getElementById('complainAcceptUnit').value,
           complainMaxAgeEnabled: document.getElementById('complainMaxAgeEnabled').checked,
           complainMaxAgeDays: Math.max(1, parseInt(document.getElementById('complainMaxAgeDays').value, 10) || 7),
-          disputeLienMultiplier: Math.max(1, parseFloat(document.getElementById('disputeLienMultiplier').value) || 1.0),
-          disputeRefundLienDays: Math.max(0, parseInt(document.getElementById('disputeRefundLienDays').value, 10) || 7),
-          sellerWalletRedeemDelayMinutes: document.getElementById('sellerWalletRedeemMode')?.value === 'instant'
-            ? 0
-            : Math.max(0, parseInt(document.getElementById('sellerWalletRedeemMinutes')?.value, 10) || 0),
-          sellerWalletExchangeDelayMinutes: document.getElementById('sellerWalletExchangeMode')?.value === 'instant'
-            ? 0
-            : Math.max(0, parseInt(document.getElementById('sellerWalletExchangeMinutes')?.value, 10) || 0),
           notifyPendingTxnEnabled: document.getElementById('notifyPendingTxnEnabled').checked,
           notifyPendingTxnMinutes: Number(document.getElementById('notifyPendingTxnMinutes').value) || 15,
           stopRehitAfterEnabled: document.getElementById('stopRehitAfterEnabled').checked,
           stopRehitAfterMinutes: Number(document.getElementById('stopRehitAfterMinutes').value) || 2,
-          maxSellerRetryEnabled: document.getElementById('maxSellerRetryEnabled').checked,
-          maxSellerRetryCount: Math.max(0, parseInt(document.getElementById('maxSellerRetryCount').value, 10) || 0),
           stopSameNumberAmountEnabled: document.getElementById('stopSameNumberAmountEnabled').checked,
           stopSameNumberAmountMinutes: Number(document.getElementById('stopSameNumberAmountMinutes').value) || 3,
           apiDisableFailTxnEnabled: document.getElementById('apiDisableFailTxnEnabled').checked,
@@ -3822,20 +3348,8 @@ module.exports = function createAdminServiceSettingsPage({
           apiDisablePendingTxnCount: Math.max(1, parseInt(document.getElementById('apiDisablePendingTxnCount').value, 10) || 5),
           apiSuspendRefundPercentEnabled: document.getElementById('apiSuspendRefundPercentEnabled').checked,
           apiSuspendRefundPercent: Math.max(1, Math.min(100, parseFloat(document.getElementById('apiSuspendRefundPercent').value) || 25)),
-          payoutTimeWindowEnabled: document.getElementById('payoutTimeWindowEnabled').checked,
-          payoutStartTime: document.getElementById('payoutStartTime').value || '09:00',
-          payoutEndTime: document.getElementById('payoutEndTime').value || '22:00',
-          payoutAmountLimitEnabled: document.getElementById('payoutAmountLimitEnabled').checked,
-          payoutMinAmount: Math.max(1, parseFloat(document.getElementById('payoutMinAmount').value) || 100),
-          payoutMaxAmount: Math.max(1, parseFloat(document.getElementById('payoutMaxAmount').value) || 50000),
           fundRequestMinAmountEnabled: document.getElementById('fundRequestMinAmountEnabled').checked,
           fundRequestMinAmount: Math.max(1, parseFloat(document.getElementById('fundRequestMinAmount').value) || 100),
-          payoutChargesEnabled: document.getElementById('payoutChargesEnabled').checked,
-          payoutChargeImps: Math.max(0, parseFloat(document.getElementById('payoutChargeImps').value) || 0),
-          payoutChargeNeft: Math.max(0, parseFloat(document.getElementById('payoutChargeNeft').value) || 0),
-          payoutChargeRtgs: Math.max(0, parseFloat(document.getElementById('payoutChargeRtgs').value) || 0),
-          payoutCooldownEnabled: document.getElementById('payoutCooldownEnabled').checked,
-          payoutCooldownMinutes: Math.max(1, parseInt(document.getElementById('payoutCooldownMinutes').value, 10) || 30),
           userInactivityAutoDisableEnabled: document.getElementById('userInactivityAutoDisableEnabled') ? document.getElementById('userInactivityAutoDisableEnabled').checked : false,
           userInactivityDays: Math.max(1, parseInt(document.getElementById('userInactivityDays')?.value || 30, 10)),
         };
@@ -4259,15 +3773,10 @@ module.exports = function createAdminServiceSettingsPage({
         complainAcceptUnit: 'seconds',
         complainMaxAgeEnabled: true,
         complainMaxAgeDays: 7,
-        disputeLienMultiplier: 1.0,
-        disputeRefundLienMultiplier: 1.0,
-        disputeRefundLienDays: 7,
         notifyPendingTxnEnabled: true,
         notifyPendingTxnMinutes: 15,
         stopRehitAfterEnabled: true,
         stopRehitAfterMinutes: 2,
-        maxSellerRetryEnabled: true,
-        maxSellerRetryCount: 3,
         stopSameNumberAmountEnabled: true,
         stopSameNumberAmountMinutes: 3,
         apiDisableFailTxnEnabled: true,
@@ -4276,40 +3785,12 @@ module.exports = function createAdminServiceSettingsPage({
         apiDisablePendingTxnCount: 5,
         apiSuspendRefundPercentEnabled: true,
         apiSuspendRefundPercent: 25,
-        payoutTimeWindowEnabled: false,
-        payoutStartTime: '09:00',
-        payoutEndTime: '22:00',
-        payoutAmountLimitEnabled: false,
-        payoutMinAmount: 100,
-        payoutMaxAmount: 50000,
         fundRequestMinAmountEnabled: false,
         fundRequestMinAmount: 100,
-        payoutChargesEnabled: false,
-        payoutChargeImps: 5.00,
-        payoutChargeNeft: 3.00,
-        payoutChargeRtgs: 10.00,
-        payoutCooldownEnabled: false,
-        payoutCooldownMinutes: 30,
         userInactivityAutoDisableEnabled: false,
         userInactivityDays: 30,
-        sellerWalletRedeemDelayMinutes: 0,
-        sellerWalletExchangeDelayMinutes: 0,
       };
     }
-    try {
-      const wsRes = await db.query(
-        'SELECT seller_sale_redeem_hold_minutes, seller_sale_exchange_hold_minutes, dispute_lien_multiplier, dispute_refund_lien_days FROM website_settings WHERE id = 1'
-      );
-      if (wsRes.rowCount > 0 && result.general) {
-        const ws = wsRes.rows[0];
-        if (ws.seller_sale_redeem_hold_minutes !== null && ws.seller_sale_redeem_hold_minutes !== undefined) {
-          result.general.sellerWalletRedeemDelayMinutes = parseInt(ws.seller_sale_redeem_hold_minutes, 10);
-        }
-        if (ws.seller_sale_exchange_hold_minutes !== null && ws.seller_sale_exchange_hold_minutes !== undefined) {
-          result.general.sellerWalletExchangeDelayMinutes = parseInt(ws.seller_sale_exchange_hold_minutes, 10);
-        }
-      }
-    } catch (_) {}
 
     try {
       const notifRes = await db.query(
@@ -4392,15 +3873,10 @@ module.exports = function createAdminServiceSettingsPage({
       complainAcceptUnit: input.complainAcceptUnit === 'minutes' ? 'minutes' : 'seconds',
       complainMaxAgeEnabled: Boolean(input.complainMaxAgeEnabled),
       complainMaxAgeDays: Math.max(1, parseInt(input.complainMaxAgeDays, 10) || 7),
-      disputeLienMultiplier: Math.max(1, parseFloat(input.disputeLienMultiplier) || 1.0),
-      disputeRefundLienMultiplier: Math.max(1, parseFloat(input.disputeLienMultiplier) || 1.0),
-      disputeRefundLienDays: Math.max(0, parseInt(input.disputeRefundLienDays, 10) || 7),
       notifyPendingTxnEnabled: Boolean(input.notifyPendingTxnEnabled),
       notifyPendingTxnMinutes: Math.max(1, parseInt(input.notifyPendingTxnMinutes, 10) || 15),
       stopRehitAfterEnabled: Boolean(input.stopRehitAfterEnabled),
       stopRehitAfterMinutes: Math.max(1, parseInt(input.stopRehitAfterMinutes, 10) || 2),
-      maxSellerRetryEnabled: Boolean(input.maxSellerRetryEnabled),
-      maxSellerRetryCount: Math.max(0, parseInt(input.maxSellerRetryCount, 10) || 0),
       stopSameNumberAmountEnabled: Boolean(input.stopSameNumberAmountEnabled),
       stopSameNumberAmountMinutes: Math.max(1, parseInt(input.stopSameNumberAmountMinutes, 10) || 3),
       apiDisableFailTxnEnabled: Boolean(input.apiDisableFailTxnEnabled),
@@ -4409,24 +3885,10 @@ module.exports = function createAdminServiceSettingsPage({
       apiDisablePendingTxnCount: Math.max(1, parseInt(input.apiDisablePendingTxnCount, 10) || 5),
       apiSuspendRefundPercentEnabled: Boolean(input.apiSuspendRefundPercentEnabled),
       apiSuspendRefundPercent: Math.max(1, Math.min(100, parseFloat(input.apiSuspendRefundPercent) || 25)),
-      payoutTimeWindowEnabled: Boolean(input.payoutTimeWindowEnabled),
-      payoutStartTime: String(input.payoutStartTime || '09:00').trim(),
-      payoutEndTime: String(input.payoutEndTime || '22:00').trim(),
-      payoutAmountLimitEnabled: Boolean(input.payoutAmountLimitEnabled),
-      payoutMinAmount: Math.max(1, parseFloat(input.payoutMinAmount) || 100),
-      payoutMaxAmount: Math.max(1, parseFloat(input.payoutMaxAmount) || 50000),
       fundRequestMinAmountEnabled: Boolean(input.fundRequestMinAmountEnabled),
       fundRequestMinAmount: Math.max(1, parseFloat(input.fundRequestMinAmount) || 100),
-      payoutChargesEnabled: Boolean(input.payoutChargesEnabled),
-      payoutChargeImps: Math.max(0, parseFloat(input.payoutChargeImps) || 0),
-      payoutChargeNeft: Math.max(0, parseFloat(input.payoutChargeNeft) || 0),
-      payoutChargeRtgs: Math.max(0, parseFloat(input.payoutChargeRtgs) || 0),
-      payoutCooldownEnabled: Boolean(input.payoutCooldownEnabled),
-      payoutCooldownMinutes: Math.max(1, parseInt(input.payoutCooldownMinutes, 10) || 30),
       userInactivityAutoDisableEnabled: Boolean(input.userInactivityAutoDisableEnabled),
       userInactivityDays: Math.max(1, parseInt(input.userInactivityDays, 10) || 30),
-      sellerWalletRedeemDelayMinutes: Math.max(0, parseInt(input.sellerWalletRedeemDelayMinutes, 10) || 0),
-      sellerWalletExchangeDelayMinutes: Math.max(0, parseInt(input.sellerWalletExchangeDelayMinutes, 10) || 0),
     };
 
     const ciphertext = encryptServiceConfig(config);
@@ -4438,18 +3900,6 @@ module.exports = function createAdminServiceSettingsPage({
        SET is_enabled = EXCLUDED.is_enabled, config_ciphertext = EXCLUDED.config_ciphertext, updated_at = now()`,
       [ciphertext],
     );
-
-    await db.query(
-      `UPDATE website_settings
-       SET dispute_lien_multiplier = $1,
-           dispute_refund_lien_multiplier = $1,
-           dispute_refund_lien_days = $2,
-           seller_sale_redeem_hold_minutes = $3,
-           seller_sale_exchange_hold_minutes = $4,
-           updated_at = now()
-       WHERE id = 1`,
-      [config.disputeLienMultiplier, config.disputeRefundLienDays, config.sellerWalletRedeemDelayMinutes, config.sellerWalletExchangeDelayMinutes]
-    ).catch(err => console.warn('[General Settings] website_settings update warning:', err.message));
 
     clearPolicyCache();
 

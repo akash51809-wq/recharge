@@ -66,7 +66,7 @@ module.exports = function createAdminDisputesPage({ db, formatMinorUnits, decryp
       conditions.push(`r.operator_id = ${add(filters.operatorId)}`);
     }
     if (filters.search) {
-      conditions.push(`(r.mobile_number ILIKE ${add(`%${filters.search}%`)} OR r.idempotency_key ILIKE ${add(`%${filters.search}%`)} OR r.id::text ILIKE ${add(`%${filters.search}%`)} OR b.username ILIKE ${add(`%${filters.search}%`)} OR s.username ILIKE ${add(`%${filters.search}%`)})`);
+      conditions.push(`(r.mobile_number ILIKE ${add(`%${filters.search}%`)} OR r.idempotency_key ILIKE ${add(`%${filters.search}%`)} OR r.id::text ILIKE ${add(`%${filters.search}%`)} OR b.username ILIKE ${add(`%${filters.search}%`)})`);
     }
 
     let limitClause = 'LIMIT 50';
@@ -76,28 +76,14 @@ module.exports = function createAdminDisputesPage({ db, formatMinorUnits, decryp
     else if (filters.limit === 'all') limitClause = 'LIMIT 1000';
 
     const query = `
-      SELECT r.id, r.user_id AS buyer_user_id, r.seller_user_id, r.mobile_number, r.mobile_ciphertext,
+      SELECT r.id, r.user_id AS buyer_user_id, r.mobile_number, r.mobile_ciphertext,
              r.operator_name, r.circle_name, r.amount_minor, r.margin_minor, r.cost_minor,
              r.status, r.idempotency_key, r.provider_reference, r.with_gst,
              r.dispute_status, r.dispute_reason, r.dispute_resolution_note,
              r.dispute_created_at, r.dispute_resolved_at, r.created_at,
-             b.username AS buyer_username, b.name AS buyer_name,
-             s.username AS seller_username, s.name AS seller_name,
-             l.amount_minor AS lien_amount_minor,
-             l.multiplier AS lien_multiplier,
-             l.status AS lien_status,
-             l.lien_type,
-             l.expires_at AS lien_expires_at
+             b.username AS buyer_username, b.name AS buyer_name
       FROM recharge_orders r
       LEFT JOIN users b ON b.id = r.user_id
-      LEFT JOIN users s ON s.id = r.seller_user_id
-      LEFT JOIN LATERAL (
-        SELECT amount_minor, multiplier, status, lien_type, expires_at
-        FROM seller_wallet_liens
-        WHERE order_id = r.id
-        ORDER BY created_at DESC
-        LIMIT 1
-      ) l ON TRUE
       WHERE ${conditions.join(' AND ')}
       ORDER BY r.dispute_created_at DESC NULLS LAST, r.created_at DESC
       ${limitClause}
@@ -175,26 +161,6 @@ module.exports = function createAdminDisputesPage({ db, formatMinorUnits, decryp
         `;
       }
 
-      let lienBadgeHtml = '';
-      if (row.lien_amount_minor) {
-        const lienAmt = `₹${formatMinorUnits(row.lien_amount_minor)}`;
-        const mult = row.lien_multiplier ? `${Number(row.lien_multiplier)}x` : '';
-        if (row.lien_status === 'active') {
-          if (row.lien_type === 'refund_penalty') {
-            lienBadgeHtml = `<span class="badge badge-danger" style="font-size:10px;" title="Penalty Lien Active"><i class="fa fa-lock mr-1"></i>Penalty ${lienAmt} (${mult})</span>`;
-            if (row.lien_expires_at) {
-              lienBadgeHtml += `<div class="small text-danger font-italic" style="font-size:9px;">Till: ${escapeHtml(formatDateTime(row.lien_expires_at))}</div>`;
-            }
-          } else {
-            lienBadgeHtml = `<span class="badge badge-warning text-dark font-weight-bold" style="font-size:10px; background:#fbbf24;" title="Dispute Lien Active"><i class="fa fa-lock mr-1"></i>Lien ${lienAmt} (${mult})</span>`;
-          }
-        } else if (row.lien_status === 'released') {
-          lienBadgeHtml = `<span class="badge badge-secondary" style="font-size:10px;" title="Lien Released"><i class="fa fa-unlock mr-1"></i>Lien Freed</span>`;
-        } else if (row.lien_status === 'deducted') {
-          lienBadgeHtml = `<span class="badge badge-dark" style="font-size:10px;" title="Lien Settled/Deducted"><i class="fa fa-check mr-1"></i>Lien Settled</span>`;
-        }
-      }
-
       return `
         <tr>
           <td class="text-center font-weight-bold text-muted">${index + 1}</td>
@@ -206,10 +172,6 @@ module.exports = function createAdminDisputesPage({ db, formatMinorUnits, decryp
           <td>
             <strong class="text-dark">${escapeHtml(row.buyer_name || row.buyer_username || '-')}</strong>
             <div class="small text-muted font-monospace">${escapeHtml(row.buyer_username || '')}</div>
-          </td>
-          <td>
-            <strong class="text-dark">${escapeHtml(row.seller_name || row.seller_username || 'Internal')}</strong>
-            <div class="small text-muted font-monospace">${escapeHtml(row.seller_username || '')}</div>
           </td>
           <td class="font-monospace font-weight-bold text-dark">${escapeHtml(mobile)}</td>
           <td>
@@ -225,7 +187,6 @@ module.exports = function createAdminDisputesPage({ db, formatMinorUnits, decryp
           </td>
           <td class="text-center">
             ${disputeBadge}
-            ${lienBadgeHtml ? `<div class="mt-1">${lienBadgeHtml}</div>` : ''}
           </td>
           <td class="text-center">${orderBadge}</td>
           <td class="text-center" style="white-space:nowrap;">${adminActionCell}</td>
@@ -241,7 +202,7 @@ module.exports = function createAdminDisputesPage({ db, formatMinorUnits, decryp
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Disputes &amp; Complaints - Exchange Admin</title>
+  <title>Disputes &amp; Complaints - Admin Panel</title>
   <link rel="stylesheet" href="/assets/plugins/bootstrap/css/bootstrap.css">
   <link rel="stylesheet" href="/assets/css/style.css">
   <link rel="stylesheet" href="/assets/css/dark.css">
@@ -429,7 +390,6 @@ module.exports = function createAdminDisputesPage({ db, formatMinorUnits, decryp
                     <li><a href="/admin/disputes" class="font-weight-bold text-danger">Disputes &amp; Complaints</a></li>
                   </ul>
                 </li>
-                <li><a href="/admin/seller-api/requests">Request API Approval</a></li>
                 <li><a href="/admin/disputes" class="active font-weight-bold"><i class="fa fa-shield"></i> Disputes</a></li>
                 <li><a href="#" class="sub-icon">Settings <i class="fa fa-angle-down"></i></a>
                   <ul class="sub-menu">
@@ -503,7 +463,7 @@ module.exports = function createAdminDisputesPage({ db, formatMinorUnits, decryp
 
                 <div class="filter-group">
                   <label for="filterSearch">Search</label>
-                  <input type="text" name="search" id="filterSearch" class="filter-input" placeholder="Txn ID, Mobile, Buyer, Seller" value="${escapeHtml(filters.search)}" style="min-width: 150px;">
+                  <input type="text" name="search" id="filterSearch" class="filter-input" placeholder="Txn ID, Mobile, Buyer" value="${escapeHtml(filters.search)}" style="min-width: 150px;">
                 </div>
 
                 <button type="submit" class="btn-filter-search">
@@ -550,7 +510,6 @@ module.exports = function createAdminDisputesPage({ db, formatMinorUnits, decryp
                       <th>Dispute Date</th>
                       <th>Txn ID &amp; Ref</th>
                       <th>Buyer</th>
-                      <th>Seller / API</th>
                       <th>Number</th>
                       <th>Operator &amp; Circle</th>
                       <th>Amount &amp; Cost</th>
@@ -563,7 +522,7 @@ module.exports = function createAdminDisputesPage({ db, formatMinorUnits, decryp
                   <tbody>
                     ${rowsHtml.length > 0 ? rowsHtml : `
                       <tr>
-                        <td colspan="12" class="dispute-empty-state">
+                        <td colspan="11" class="dispute-empty-state">
                           <i class="fa fa-shield text-muted" style="font-size:36px;"></i>
                           <p class="mt-2 font-weight-bold mb-1">No dispute complaints found matching criteria.</p>
                           <span class="small text-muted">When users raise disputes from their purchase transaction report, they will appear here.</span>

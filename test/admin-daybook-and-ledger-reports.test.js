@@ -5,8 +5,6 @@ const assert = require('node:assert/strict');
 const { ADMIN_PANEL_MENU, renderAdminMenuList } = require('../config/admin-panel-menu');
 const createAdminBuyerDaybookPage = require('../pages/admin-buyer-daybook');
 const createAdminBuyerLedgerPage = require('../pages/admin-buyer-ledger');
-const createAdminSellerDaybookPage = require('../pages/admin-seller-daybook');
-const createAdminSellerLedgerPage = require('../pages/admin-seller-ledger');
 
 function createMockDb() {
   return {
@@ -181,33 +179,30 @@ function createMockDb() {
   };
 }
 
-test('Feature: Admin Menu includes new Accounts menu with Daybook, Ledger, Earning and Invoice items', () => {
+test('Feature: Admin Menu includes new Accounts menu with Payment Report, Ledger, and Admin Profit items', () => {
   const accountsGroup = ADMIN_PANEL_MENU.find((g) => g.label === 'Accounts');
   assert.ok(accountsGroup, 'Accounts menu group should exist');
   assert.equal(accountsGroup.icon, 'fa fa-book', 'Accounts menu item has fa-book icon');
 
-  const buyerDaybook = accountsGroup.items.find((i) => i.path === '/admin/reports/buyer-daybook');
-  const buyerLedger = accountsGroup.items.find((i) => i.path === '/admin/reports/buyer-ledger');
+  const paymentReport = accountsGroup.items.find((i) => i.path === '/admin/accounts/payment-report');
+  const ledger = accountsGroup.items.find((i) => i.path === '/admin/accounts/ledger');
   const sellerDaybook = accountsGroup.items.find((i) => i.path === '/admin/reports/seller-daybook');
   const sellerLedger = accountsGroup.items.find((i) => i.path === '/admin/reports/seller-ledger');
-  const adminEarning = accountsGroup.items.find((i) => i.path === '/admin/reports/admin-earning');
-  const invoices = accountsGroup.items.find((i) => i.path === '/admin/invoice');
+  const adminProfit = accountsGroup.items.find((i) => i.path === '/admin/accounts/admin-profit');
 
-  assert.ok(buyerDaybook, 'Buyer Daybook menu item should exist under Accounts');
-  assert.ok(buyerLedger, 'Buyer Ledger menu item should exist under Accounts');
-  assert.ok(sellerDaybook, 'Seller Daybook menu item should exist under Accounts');
-  assert.ok(sellerLedger, 'Seller Ledger menu item should exist under Accounts');
-  assert.ok(adminEarning, 'Admin Earning menu item should exist under Accounts');
-  assert.ok(invoices, 'Invoices menu item should exist under Accounts');
+  assert.ok(paymentReport, 'Payment Report menu item should exist under Accounts');
+  assert.ok(ledger, 'Ledger menu item should exist under Accounts');
+  assert.equal(sellerDaybook, undefined, 'Seller Daybook menu item should be removed');
+  assert.equal(sellerLedger, undefined, 'Seller Ledger menu item should be removed');
+  assert.ok(adminProfit, 'Admin Profit menu item should exist under Accounts');
 
-  const renderedList = renderAdminMenuList('/admin/reports/buyer-daybook');
+  const renderedList = renderAdminMenuList('/admin/accounts/ledger');
   assert.match(renderedList, /Accounts/);
-  assert.match(renderedList, /href="\/admin\/reports\/buyer-daybook"/);
-  assert.match(renderedList, /href="\/admin\/reports\/buyer-ledger"/);
-  assert.match(renderedList, /href="\/admin\/reports\/seller-daybook"/);
-  assert.match(renderedList, /href="\/admin\/reports\/seller-ledger"/);
-  assert.match(renderedList, /href="\/admin\/reports\/admin-earning"/);
-  assert.match(renderedList, /href="\/admin\/invoice"/);
+  assert.match(renderedList, /href="\/admin\/accounts\/payment-report"/);
+  assert.match(renderedList, /href="\/admin\/accounts\/ledger"/);
+  assert.ok(!renderedList.includes('/admin/reports/seller-daybook'));
+  assert.ok(!renderedList.includes('/admin/reports/seller-ledger'));
+  assert.match(renderedList, /href="\/admin\/accounts\/admin-profit"/);
 });
 
 test('Feature: Buyer Daybook Page - Top summary metrics & operator breakdown table', async () => {
@@ -232,14 +227,13 @@ test('Feature: Buyer Daybook Page - Top summary metrics & operator breakdown tab
   assert.match(capturedHtml, /Buyer Daybook/i);
   assert.match(capturedHtml, /Opening Balance/i);
   assert.match(capturedHtml, /Purchase Balance/i);
-  assert.match(capturedHtml, /Redeem Balance/i);
+  assert.ok(!/Redeem Balance/i.test(capturedHtml));
   assert.match(capturedHtml, /Buyer Margin \(Get Margin\)/i);
   assert.match(capturedHtml, /Closing Balance/i);
 
   // 2. Values in summary cards
   assert.match(capturedHtml, /₹5,000\.00/); // Opening balance
   assert.match(capturedHtml, /₹2,500\.00/); // Purchase balance
-  assert.match(capturedHtml, /₹500\.00/);   // Redeem balance
   assert.match(capturedHtml, /₹100\.00/);   // Margin in Rs
   assert.match(capturedHtml, /4\.00%/);     // Margin %
 
@@ -272,7 +266,7 @@ test('Feature: Buyer Ledger Page - Top summary metrics & detailed transaction ta
   assert.match(capturedHtml, /Buyer Ledger/i);
   assert.match(capturedHtml, /Opening Balance/i);
   assert.match(capturedHtml, /Purchase \(Buy\)/i);
-  assert.match(capturedHtml, /Redeem \(Payout\)/i);
+  assert.ok(!/Redeem \(Payout\)/i.test(capturedHtml));
   assert.match(capturedHtml, /Total Used Balance/i);
   assert.match(capturedHtml, /Closing Balance/i);
 
@@ -284,179 +278,69 @@ test('Feature: Buyer Ledger Page - Top summary metrics & detailed transaction ta
   assert.match(capturedHtml, /Buyer One/);
 });
 
-test('Feature: Seller Daybook Page - Top summary metrics & operator breakdown table', async () => {
-  const db = createMockDb();
-  const page = createAdminSellerDaybookPage({
-    db,
-    formatMinorUnits: (v) => (Number(v) / 100).toFixed(2),
-    sendJson: () => {},
-    httpError: (m, c) => new Error(`${c}: ${m}`),
-  });
-
-  let capturedHtml = '';
-  const res = {
-    writeHead() {},
-    end(html) { capturedHtml = html; },
-  };
-
-  const params = new URLSearchParams('fromDate=2026-11-03&toDate=2026-11-03&userId=all');
-  await page.sendAdminSellerDaybookPage({ role: 'admin', username: 'admin' }, res, params);
-
-  // 1. Title and header
-  assert.match(capturedHtml, /Seller Daybook/i);
-  assert.match(capturedHtml, /Opening Balance/i);
-  assert.match(capturedHtml, /Sale Balance/i);
-  assert.match(capturedHtml, /Redeem Balance/i);
-  assert.match(capturedHtml, /Seller Margin \(Paid\/Earned\)/i);
-  assert.match(capturedHtml, /Closing Balance/i);
-
-  // 2. Values in summary cards
-  assert.match(capturedHtml, /₹4,000\.00/); // Sale balance
-  assert.match(capturedHtml, /₹200\.00/);   // Seller margin
-  assert.match(capturedHtml, /5\.00%/);     // Margin %
-
-  // 3. Operator table
-  assert.match(capturedHtml, /Operator-Wise Sale Summary/i);
-  assert.match(capturedHtml, /Jio Prepaid/);
-  assert.match(capturedHtml, /Grand Total:/);
-});
-
-test('Feature: Seller Ledger Page - Top summary metrics & detailed transaction table', async () => {
-  const db = createMockDb();
-  const page = createAdminSellerLedgerPage({
-    db,
-    formatMinorUnits: (v) => (Number(v) / 100).toFixed(2),
-    sendJson: () => {},
-    httpError: (m, c) => new Error(`${c}: ${m}`),
-  });
-
-  let capturedHtml = '';
-  const res = {
-    writeHead() {},
-    end(html) { capturedHtml = html; },
-  };
-
-  const params = new URLSearchParams('fromDate=2026-11-03&toDate=2026-11-03&userId=all');
-  await page.sendAdminSellerLedgerPage({ role: 'admin', username: 'admin' }, res, params);
-
-  // 1. Title and summary
-  assert.match(capturedHtml, /Seller Ledger/i);
-  assert.match(capturedHtml, /Opening Balance/i);
-  assert.match(capturedHtml, /Total Sale/i);
-  assert.match(capturedHtml, /Total Redeem/i);
-  assert.match(capturedHtml, /Total Used Balance/i);
-  assert.match(capturedHtml, /Closing Balance/i);
-
-  // 2. Transaction statement table
-  assert.match(capturedHtml, /Seller Statement &amp; Ledger Table/i);
-  assert.match(capturedHtml, /TXN1234567890/);
-});
-
-
-test('Feature: Buyer Buy Recharge NEVER routes to own seller margin even if highest', async () => {
-  const buyerId = 'user-dual-role-123';
-  const otherSellerId = 'user-other-seller-456';
-
-  // Candidate seller list returned by DB (simulating candidate seller margins)
-  const candidateSellers = [
-    {
-      seller_margin_id: 'sm-own',
-      user_id: buyerId, // Same user!
-      commission_percent: '6.5', // Highest margin!
-      seller_api_id: 'api-own',
-      seller_api_name: 'Self Stock API',
-    },
-    {
-      seller_margin_id: 'sm-other',
-      user_id: otherSellerId, // Other user!
-      commission_percent: '4.0', // Lower margin
-      seller_api_id: 'api-other',
-      seller_api_name: 'Other Seller API',
-    },
-  ];
-
-  // Emulate the routing loop in lib/buyer-api-service.js lines 1130-1160
-  const routedSellers = [];
-  for (let sIdx = 0; sIdx < candidateSellers.length; sIdx++) {
-    const sellerCandidate = candidateSellers[sIdx];
-    if (sellerCandidate.user_id && buyerId && String(sellerCandidate.user_id) === String(buyerId)) {
-      continue; // Strictly skipped
-    }
-    routedSellers.push(sellerCandidate);
-  }
-
-  assert.equal(routedSellers.length, 1, 'Only other sellers must be routed');
-  assert.equal(routedSellers[0].user_id, otherSellerId, 'Must route to other seller');
-  assert.notEqual(routedSellers[0].user_id, buyerId, 'Must NEVER route to buyer self');
-});
-
-test('Feature: Admin Reports menu is divided into 2 columns & User/Admin menus have bold typography with icons', async () => {
+test('Feature: Admin and User menus render complete structure with bold typography and icons', async () => {
   const { renderAdminMenuList, renderAdminNavigation, ADMIN_PANEL_MENU } = require('../config/admin-panel-menu');
   const { renderUserMenuList, renderUserNavigation, getUserPanelMenu } = require('../config/user-panel-menu');
   const { addPanelChrome } = require('../lib/panel-chrome');
 
-  // 1. Admin Menu checks
-  const reportsItem = ADMIN_PANEL_MENU.find(m => m.label === 'Reports');
-  assert.ok(reportsItem, 'Reports menu item exists in Admin menu');
-  assert.equal(reportsItem.twoColumns, true, 'Reports menu item has twoColumns: true');
-  assert.equal(reportsItem.icon, 'fa fa-bar-chart', 'Reports menu item has fa-bar-chart icon');
+  // 1. Admin Menu checks (all 11 groups)
+  assert.deepStrictEqual(
+    ADMIN_PANEL_MENU.map((m) => m.label),
+    ['Dashboard', 'Reports', 'Routings', 'Users', 'Payments', 'Accounts', 'Credit', 'APIS', 'Operator', 'Extra', 'Settings'],
+  );
 
-  const adminMenuHtml = renderAdminMenuList('/admin/reports/daily-sales-report');
-  assert.match(adminMenuHtml, /sub-menu two-columns/i, 'Admin Reports dropdown renders with sub-menu two-columns');
-  assert.match(adminMenuHtml, /two-col-container/i, 'Admin Reports dropdown renders with two-col-container');
-  assert.match(adminMenuHtml, /menu-col/i, 'Admin Reports dropdown renders with menu-col');
-  assert.match(adminMenuHtml, /col-divider/i, 'Admin Reports dropdown renders with col-divider between columns');
+  const adminMenuHtml = renderAdminMenuList('/admin/reports/recharge-report');
   assert.match(adminMenuHtml, /fa fa-tachometer.*Dashboard/i, 'Admin Dashboard has icon');
-  assert.match(adminMenuHtml, /fa fa-users.*User/i, 'Admin User has icon');
-  assert.match(adminMenuHtml, /fa fa-credit-card.*Payment/i, 'Admin Payment has icon');
+  assert.match(adminMenuHtml, /fa fa-bar-chart.*Reports/i, 'Admin Reports has icon');
+  assert.match(adminMenuHtml, /fa fa-random.*Routings/i, 'Admin Routings has icon');
+  assert.match(adminMenuHtml, /fa fa-users.*Users/i, 'Admin Users has icon');
+  assert.match(adminMenuHtml, /fa fa-credit-card.*Payments/i, 'Admin Payments has icon');
   assert.match(adminMenuHtml, /fa fa-book.*Accounts/i, 'Admin Accounts has icon');
-  assert.match(adminMenuHtml, /fa fa-gavel.*Disputes/i, 'Admin Disputes has icon');
+  assert.match(adminMenuHtml, /fa fa-university.*Credit/i, 'Admin Credit has icon');
+  assert.match(adminMenuHtml, /fa fa-plug.*APIS/i, 'Admin APIS has icon');
+  assert.match(adminMenuHtml, /fa fa-mobile.*Operator/i, 'Admin Operator has icon');
+  assert.match(adminMenuHtml, /fa fa-sliders.*Extra/i, 'Admin Extra has icon');
   assert.match(adminMenuHtml, /fa fa-cogs.*Settings/i, 'Admin Settings has icon');
   assert.match(adminMenuHtml, /font-weight:700/i, 'Admin menu links have font-weight:700');
 
   const adminNavHtml = renderAdminNavigation('/admin/');
-  assert.match(adminNavHtml, /\.sub-menu\.two-columns/i, 'Admin Navigation includes 2-column styles');
   assert.match(adminNavHtml, /\.horizontalMenu-list > li > a/i, 'Admin Navigation includes bold styles');
 
-  // 2. User Menu checks
+  // 2. User Menu checks (all 5 groups, no Payments or Seller)
   const userMenu = getUserPanelMenu('single');
-  const sellerItem = userMenu.find(m => m.label === 'Seller');
-  assert.ok(sellerItem, 'Seller item exists in User menu');
-  assert.equal(sellerItem.twoColumns, true, 'Seller menu has twoColumns: true');
-  assert.equal(sellerItem.icon, 'fa fa-shopping-bag', 'Seller menu has shopping bag icon');
+  assert.deepStrictEqual(
+    userMenu.map((m) => m.label),
+    ['Dashboard', 'Reports', 'Accounts', 'Khata', 'Extra'],
+  );
 
   const userMenuHtml = renderUserMenuList('single', '/dashboard');
   assert.match(userMenuHtml, /fa fa-tachometer.*Dashboard/i, 'User Dashboard has icon');
-  assert.match(userMenuHtml, /fa fa-money.*Fund/i, 'User Fund has icon');
-  assert.match(userMenuHtml, /fa fa-shopping-cart.*Buyer/i, 'User Buyer has icon');
-  assert.match(userMenuHtml, /fa fa-shopping-bag.*Seller/i, 'User Seller has icon');
-  assert.match(userMenuHtml, /fa fa-bar-chart.*User Report/i, 'User Report has icon');
-  assert.doesNotMatch(userMenuHtml, /Alerts Setting/i, 'User Alerts Setting menu is removed');
-  assert.match(userMenuHtml, /fa fa-file-text-o.*Invoice/i, 'User Invoice has icon');
-  assert.match(userMenuHtml, /fa fa-cogs.*Setting/i, 'User Setting has icon');
-  assert.match(userMenuHtml, /sub-menu two-columns/i, 'User Seller dropdown renders with sub-menu two-columns');
+  assert.match(userMenuHtml, /fa fa-bar-chart.*Reports/i, 'User Reports has icon');
+  assert.match(userMenuHtml, /fa fa-book.*Accounts/i, 'User Accounts has icon');
+  assert.doesNotMatch(userMenuHtml, />Payments</i, 'User Payments menu is removed');
+  assert.match(userMenuHtml, /fa fa-file-text-o.*Khata/i, 'User Khata has icon');
+  assert.match(userMenuHtml, /fa fa-cogs.*Extra/i, 'User Extra has icon');
+  assert.doesNotMatch(userMenuHtml, /fa-shopping-bag.*Seller/i, 'User Seller menu is removed');
   assert.match(userMenuHtml, /font-weight:700/i, 'User menu links have font-weight:700');
 
   const userNavHtml = renderUserNavigation('single', '/dashboard');
-  assert.match(userNavHtml, /\.sub-menu\.two-columns/i, 'User Navigation includes 2-column styles');
   assert.match(userNavHtml, /\.horizontalMenu-list > li > a/i, 'User Navigation includes bold styles');
 
-  // 3. Panel Chrome injection checks
+  // 3. Panel Chrome injection checks (no Exchange text or logo)
   const sampleAdminHtml = '<html><head></head><body><div class="page-main"><nav class="horizontalMenu"></nav></div></body></html>';
   const injectedAdminHtml = await addPanelChrome(sampleAdminHtml, { role: 'admin' });
-  assert.match(injectedAdminHtml, /sub-menu two-columns/i, 'addPanelChrome renders 2-columns in admin menu');
-  assert.match(injectedAdminHtml, /\.sub-menu\.two-columns/i, 'addPanelChrome injects 2-column styles');
-  assert.match(injectedAdminHtml, /font-weight: 700 !important/i, 'addPanelChrome injects font-weight bold styles');
-  assert.match(injectedAdminHtml, /\.sub-menu li a[\s\S]*font-weight: 700 !important/i, 'addPanelChrome ensures all submenu links are bold');
+  assert.ok(!injectedAdminHtml.includes('>Exchange<'), 'Top strip must not render Exchange text');
+  assert.ok(!injectedAdminHtml.includes('exchange-brand-img'), 'Top strip must not render Exchange logo');
+  assert.match(injectedAdminHtml, /font-weight:\s*700\s*!important/i, 'addPanelChrome injects font-weight bold styles');
 
-  // Verify all submenus in admin and user panel render with font-weight-bold and style="font-weight:700"
-  assert.match(adminMenuHtml, /<a class="font-weight-bold[^"]*" style="font-weight:700"[^>]*>Daily Sales Report<\/a>/i);
-  assert.match(adminMenuHtml, /<a class="font-weight-bold[^"]*" style="font-weight:700"[^>]*>List User<\/a>/i);
-  assert.match(adminMenuHtml, /<a class="font-weight-bold[^"]*" style="font-weight:700"[^>]*>Fund Request<\/a>/i);
-  assert.match(adminMenuHtml, /<a class="font-weight-bold[^"]*" style="font-weight:700"[^>]*>API Setting<\/a>/i);
+  // Verify submenus render bold links
+  assert.match(adminMenuHtml, /<a class="font-weight-bold[^"]*" style="font-weight:700"[^>]*>Recharge Report<\/a>/i);
+  assert.match(adminMenuHtml, /<a class="font-weight-bold[^"]*" style="font-weight:700"[^>]*>General Routing<\/a>/i);
+  assert.match(adminMenuHtml, /<a class="font-weight-bold[^"]*" style="font-weight:700"[^>]*>Manage Bank Detail<\/a>/i);
+  assert.match(adminMenuHtml, /<a class="font-weight-bold[^"]*" style="font-weight:700"[^>]*>General Setting<\/a>/i);
 
-  assert.match(userMenuHtml, /<a class="font-weight-bold[^"]*" style="font-weight:700"[^>]*>Wallet Topup Request<\/a>/i);
-  assert.match(userMenuHtml, /<a class="font-weight-bold[^"]*" style="font-weight:700"[^>]*>Buyer Margin<\/a>/i);
-  assert.match(userMenuHtml, /<a class="font-weight-bold[^"]*" style="font-weight:700"[^>]*>Sales Margin<\/a>/i);
-  assert.match(userMenuHtml, /<a class="font-weight-bold[^"]*" style="font-weight:700"[^>]*>Account Statement<\/a>/i);
+  assert.match(userMenuHtml, /<a class="font-weight-bold[^"]*" style="font-weight:700"[^>]*>Fund Request<\/a>/i);
+  assert.match(userMenuHtml, /<a class="font-weight-bold[^"]*" style="font-weight:700"[^>]*>My Margin<\/a>/i);
+  assert.doesNotMatch(userMenuHtml, /Sales Margin/i);
+  assert.match(userMenuHtml, /<a class="font-weight-bold[^"]*" style="font-weight:700"[^>]*>API Configurations<\/a>/i);
 });

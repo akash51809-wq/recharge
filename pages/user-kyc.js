@@ -2,7 +2,6 @@
 
 const { escapeHtml, useFullWidthContainers } = require('../lib/page-utils');
 const { renderUserNavigation } = require('../config/user-panel-menu');
-const { getWalletMode } = require('../lib/wallet-helper');
 const { addPanelChrome } = require('../lib/panel-chrome');
 
 module.exports = function createUserKycPage({ db }) {
@@ -51,7 +50,7 @@ module.exports = function createUserKycPage({ db }) {
     if (isApproved) {
       statusCardClass = 'border-success bg-light-success';
       statusBadgeHtml = '<span class="badge badge-success px-3 py-2 font-weight-bold" style="font-size:13px;background:#10b981;color:#fff;"><i class="fa fa-check-circle mr-1"></i> KYC Approved &amp; Verified</span>';
-      statusMessage = `Your KYC documents were verified and approved on <strong>${escapeHtml(formatDateTime(kyc.reviewed_at || kyc.updated_at))}</strong>. Seller Payout and all services are active!`;
+      statusMessage = `Your KYC documents were verified and approved on <strong>${escapeHtml(formatDateTime(kyc.reviewed_at || kyc.updated_at))}</strong>. All account services are active!`;
     } else if (isPending) {
       statusCardClass = 'border-warning bg-light-warning';
       statusBadgeHtml = '<span class="badge badge-warning px-3 py-2 font-weight-bold" style="font-size:13px;background:#f59e0b;color:#fff;"><i class="fa fa-clock-o mr-1"></i> Pending for Approval</span>';
@@ -66,8 +65,7 @@ module.exports = function createUserKycPage({ db }) {
       statusMessage = 'Please complete your KYC by submitting your GST number, Aadhaar number (front &amp; back photos), and PAN number (photo).';
     }
 
-    const walletMode = await getWalletMode(db).catch(() => 'single');
-    const navigation = renderUserNavigation(walletMode, '/kyc');
+    const navigation = renderUserNavigation('single', '/kyc');
 
     const html = `<!DOCTYPE html>
 <html lang="en" dir="ltr">

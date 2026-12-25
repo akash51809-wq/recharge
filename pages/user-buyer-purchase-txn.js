@@ -90,7 +90,7 @@ module.exports = function createUserBuyerPurchaseTxnPage({ db, formatMinorUnits,
     else if (filters.limit === 'all') limitClause = 'LIMIT 1000';
 
     const query = `
-      SELECT r.id, r.user_id, r.seller_user_id, r.mobile_number, r.mobile_ciphertext,
+      SELECT r.id, r.user_id, r.mobile_number, r.mobile_ciphertext,
              r.operator_name, r.circle_name, r.amount_minor, r.margin_minor, r.cost_minor,
              r.buyer_margin_percent,
              COALESCE(r.request_received_at, (r.response_payload->'inbound_request'->>'received_at')::timestamptz, r.created_at) AS actual_received_at,
@@ -217,7 +217,7 @@ module.exports = function createUserBuyerPurchaseTxnPage({ db, formatMinorUnits,
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Buyer Purchase Txn - Exchange</title>
+  <title>Buyer Purchase Txn - User Panel</title>
   <link rel="stylesheet" href="/assets/plugins/bootstrap/css/bootstrap.css">
   <link rel="stylesheet" href="/assets/css/style.css">
   <link rel="stylesheet" href="/assets/css/dark.css">

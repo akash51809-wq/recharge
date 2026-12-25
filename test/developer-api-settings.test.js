@@ -940,16 +940,16 @@ test('Developer API Presets - Rambhiya Live Response Parsing & Engine Integratio
   assert.equal(extractValueByPath(webhookPayload, rambhiya.config.callback.operatorTxnIdKey), 'OPR445566');
 });
 
-test('Admin Navigation - API Setting Menu in Settings', () => {
-  const settingsMenu = ADMIN_PANEL_MENU.find(m => m.label === 'Settings');
-  assert.ok(settingsMenu, 'Settings menu must exist in Admin Panel');
-  const apiSettingItem = settingsMenu.items.find(i => i.label === 'API Setting');
-  assert.ok(apiSettingItem, 'API Setting must exist under Settings menu');
-  assert.equal(apiSettingItem.path, '/admin/settings/api-setting');
+test('Admin Navigation - APIS Menu Items', () => {
+  const apisMenu = ADMIN_PANEL_MENU.find(m => m.label === 'APIS');
+  assert.ok(apisMenu, 'APIS menu must exist in Admin Panel');
+  const apiListItem = apisMenu.items.find(i => i.label === 'API List');
+  assert.ok(apiListItem, 'API List must exist under APIS menu');
+  assert.equal(apiListItem.path, '/admin/apis/list');
 
-  const navHtml = renderAdminNavigation('/admin/settings/api-setting');
-  assert.ok(navHtml.includes('/admin/settings/api-setting'), 'Admin navigation must include /admin/settings/api-setting link');
-  assert.ok(navHtml.includes('API Setting'), 'Admin navigation must show API Setting text');
+  const navHtml = renderAdminNavigation('/admin/apis/list');
+  assert.ok(navHtml.includes('/admin/apis/list'), 'Admin navigation must include /admin/apis/list link');
+  assert.ok(navHtml.includes('API List'), 'Admin navigation must show API List text');
 });
 
 test('Admin API Setting Page - Render and Component Structure', async () => {

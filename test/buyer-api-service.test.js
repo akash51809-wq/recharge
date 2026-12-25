@@ -190,9 +190,9 @@ describe('Buyer API Service & Seller Routing Safety Tests', () => {
         if (sql.includes('INSERT INTO recharge_orders')) {
           return { rows: [{ id: 'order-123', created_at: new Date() }], rowCount: 1 };
         }
-        if (sql.includes('UPDATE seller_margin_settings SET limit_used_minor')) {
+        if (sql.includes('UPDATE buyer_margin_settings SET limit_used_minor')) {
           finishTransactionAttempted = true;
-          throw new Error('Simulated commit failure after seller recharge success');
+          throw new Error('Simulated commit failure after admin recharge success');
         }
         return { rows: [], rowCount: 1 };
       },
@@ -425,25 +425,17 @@ describe('Buyer API Service & Seller Routing Safety Tests', () => {
     assert.strictEqual(sellerCreditEntry, undefined, 'Must NOT credit seller on pending recharge');
   });
 
-  it('handleBuyerRecharge with SUCCESS status auto-provisions seller wallet and credits both buyer margin and seller sales credit', async () => {
+  it('handleBuyerRecharge with SUCCESS status credits unified wallet buyer margin and does not credit seller', async () => {
     const executedQueries = [];
-    let sellerWalletProvisioned = false;
 
     const mockClient = {
       query: async (sql, params) => {
         executedQueries.push({ sql, params });
-        if (sql.includes('INSERT INTO wallets') && sql.includes('ON CONFLICT (user_id, currency) DO NOTHING')) {
-          sellerWalletProvisioned = true;
-          return { rows: [], rowCount: 1 };
-        }
         if (sql.includes('FROM wallets') && sql.includes('FOR UPDATE')) {
-          if (params && params.includes('seller-user-1')) {
-            return { rows: [{ id: 'seller-wallet-1', balance_minor: 0n, seller_balance_minor: 0n }], rowCount: 1 };
-          }
-          return { rows: [{ id: 'wallet-1', balance_minor: 50000n, buyer_balance_minor: 50000n }], rowCount: 1 };
+          return { rows: [{ id: 'wallet-1', balance_minor: 50000n }], rowCount: 1 };
         }
-        if (sql.includes('UPDATE wallets SET buyer_balance_minor = buyer_balance_minor +') || sql.includes('UPDATE wallets SET balance_minor = balance_minor +')) {
-          return { rows: [{ balance_minor: 40290n, buyer_balance_minor: 40290n }], rowCount: 1 };
+        if (sql.includes('UPDATE wallets SET balance_minor = balance_minor +')) {
+          return { rows: [{ balance_minor: 40250n }], rowCount: 1 };
         }
         if (sql.includes('INSERT INTO recharge_orders')) {
           return { rows: [{ id: 'success-order-uuid', created_at: new Date() }], rowCount: 1 };
@@ -535,26 +527,25 @@ describe('Buyer API Service & Seller Routing Safety Tests', () => {
 
     assert.strictEqual(sentStatusCode, 200);
     assert.strictEqual(sentPayload.status, 'SUCCESS');
-    assert.strictEqual(sentPayload.buyer_margin, '2.90');
+    assert.strictEqual(sentPayload.buyer_margin, '2.50');
     assert.strictEqual(sentPayload.opt_id, 'OP_777');
     assert.strictEqual(sentPayload.operator_ref, undefined, 'operator_ref must be completely removed');
     assert.strictEqual(sentPayload.margin, undefined);
     assert.strictEqual(sentPayload.seller_margin_percent, undefined);
-    assert.strictEqual(sentPayload.net_amount, '97.10');
-    assert.strictEqual(sentPayload.closing_balance, '402.90');
-    assert.strictEqual(sellerWalletProvisioned, true, 'Seller wallet must be auto-provisioned');
+    assert.strictEqual(sentPayload.net_amount, '97.50');
+    assert.strictEqual(sentPayload.closing_balance, '402.50');
 
     // Verify buyer margin entry was inserted
     const buyerMarginEntry = executedQueries.find(
-      (q) => q.sql.includes('INSERT INTO wallet_entries') && q.sql.includes("'buyer_margin'")
+      (q) => q.sql.includes('INSERT INTO wallet_entries') && (q.sql.includes("'buyer_margin'") || (q.params && q.params.includes('buyer_margin')))
     );
     assert.ok(buyerMarginEntry, 'Buyer margin entry must be credited on success');
 
-    // Verify seller sales credit entry was inserted
+    // Verify seller sales credit entry was NOT inserted
     const sellerCreditEntry = executedQueries.find(
-      (q) => q.sql.includes('INSERT INTO wallet_entries') && q.sql.includes("'seller_sales_credit'")
+      (q) => q.sql.includes('INSERT INTO wallet_entries') && q.params && q.params.includes('seller_sales_credit')
     );
-    assert.ok(sellerCreditEntry, 'Seller sales credit must be credited on success');
+    assert.strictEqual(sellerCreditEntry, undefined, 'Seller sales credit must NOT exist in buyer-only mode');
   });
 
   it('handleBuyerRecharge returns margin strictly in percentage (%) in API response, NOT in rupees', async () => {
@@ -655,112 +646,9 @@ describe('Buyer API Service & Seller Routing Safety Tests', () => {
     assert.strictEqual(sentStatusCode, 200);
     assert.strictEqual(sentPayload.status, 'SUCCESS');
     assert.strictEqual(sentPayload.amount, '500.00');
-    assert.strictEqual(sentPayload.buyer_margin, '3.90', 'Buyer margin must strictly be returned in percentage, NOT rupees');
+    assert.strictEqual(sentPayload.buyer_margin, '3.50', 'Buyer margin must strictly be returned in percentage, NOT rupees');
     assert.strictEqual(sentPayload.margin, undefined);
     assert.strictEqual(sentPayload.seller_margin_percent, undefined);
-  });
-
-  it('handleBuyerRecharge rolls back and throws error if seller wallet is missing on SUCCESS', async () => {
-    const executedQueries = [];
-    const mockClient = {
-      query: async (sql, params) => {
-        executedQueries.push({ sql, params });
-        if (sql.includes('FROM wallets') && sql.includes('FOR UPDATE')) {
-          // Simulate seller wallet missing even after provisioning
-          return { rows: [], rowCount: 0 };
-        }
-        if (sql.includes('UPDATE wallets SET buyer_balance_minor = buyer_balance_minor +') || sql.includes('UPDATE wallets SET balance_minor = balance_minor +')) {
-          return { rows: [{ balance_minor: 40290n, buyer_balance_minor: 40290n }], rowCount: 1 };
-        }
-        if (sql.includes('INSERT INTO recharge_orders')) {
-          return { rows: [{ id: 'emergency-order-uuid', created_at: new Date() }], rowCount: 1 };
-        }
-        return { rows: [], rowCount: 1 };
-      },
-      release: () => {},
-    };
-
-    const mockDb = {
-      connect: async () => mockClient,
-      query: async (sql, params) => {
-        executedQueries.push({ sql, params });
-        if (sql.includes('SELECT u.id, u.username')) {
-          return { rows: [{ id: 'user-1', username: 'buyer1', status: 'active' }], rowCount: 1 };
-        }
-        if (sql.includes('FROM user_whitelisted_ips')) return { rows: [], rowCount: 0 };
-        if (sql.includes('FROM admin_service_settings')) return { rows: [], rowCount: 0 };
-        if (sql.includes('FROM operator_definitions')) {
-          return {
-            rows: [{
-              id: 'op-1',
-              operator_name: 'Airtel',
-              operator_code: 'AIRTEL',
-              minimum_amount_minor: 1000n,
-              maximum_amount_minor: 1000000n,
-              stop_amounts_minor: [],
-              operator_number_length: 10,
-            }],
-            rowCount: 1,
-          };
-        }
-        if (sql.includes('FROM wallets')) {
-          return { rows: [{ id: 'wallet-1', balance_minor: 50000n, buyer_balance_minor: 50000n }], rowCount: 1 };
-        }
-        if (sql.includes('FROM buyer_margin_settings')) {
-          return { rows: [{ id: 'bmargin-1', commission_percent: '2.50', with_gst: false }], rowCount: 1 };
-        }
-        if (sql.includes('FROM seller_margin_settings')) {
-          return {
-            rows: [{
-              seller_margin_id: 'smargin-1',
-              user_id: 'seller-user-missing-wallet',
-              commission_percent: '3.00',
-              seller_api_id: 'sapi-1',
-              seller_api_name: 'Mock API',
-              config_ciphertext: Buffer.from('mock'),
-            }],
-            rowCount: 1,
-          };
-        }
-        if (sql.includes('FROM recharge_orders')) return { rows: [], rowCount: 0 };
-        if (sql.includes('INSERT INTO recharge_orders') && sql.includes('ON CONFLICT (user_id, idempotency_key)')) {
-          return { rows: [{ id: 'emergency-order-uuid', created_at: new Date() }], rowCount: 1 };
-        }
-        return { rows: [], rowCount: 1 };
-      },
-    };
-
-    const testService = createBuyerApiService({
-      db: mockDb,
-      formatMinorUnits: () => '0.00',
-      encryptMobile: (m) => Buffer.from(m),
-      decryptMobile: (b) => b.toString(),
-      decryptSellerApiConfig: () => ({ recharge: { url: 'http://mock.com' } }),
-      decryptServiceConfig: () => ({}),
-      fetchOperatorLookup: async () => null,
-      sendJson: () => {},
-      httpError: (msg, status = 400) => Object.assign(new Error(msg), { statusCode: status }),
-      forwardRechargeToSeller: async () => ({
-        ok: true,
-        status: 'SUCCESS',
-        supplierTxnId: 'SUCCESS_TXN_888',
-        operatorTxnId: 'OP_888',
-        latencyMs: 120,
-        targetUrl: 'http://mock.com',
-        parsedData: { status: 'SUCCESS' },
-        message: 'Success',
-      }),
-    });
-
-    const mockReq = { method: 'GET', headers: {}, socket: { remoteAddress: '127.0.0.1' } };
-    const mockRes = {};
-    const testUrl = new URL('http://localhost/webservices/api/recharge?api_token=tok123&number=9876543210&amount=100&operator=AIRTEL&ref_id=REF_SELLER_WALLET_ERR');
-
-    await testService.handleBuyerRecharge(mockReq, mockRes, testUrl);
-
-    // Verify rollback was called in finishClient when seller wallet was missing
-    const rollbackQuery = executedQueries.find((q) => q.sql === 'ROLLBACK');
-    assert.ok(rollbackQuery, 'Transaction must rollback if seller wallet cannot be located or provisioned');
   });
 
   it('authenticateBuyer accepts whitelisted IPs having status approved or active', async () => {
@@ -882,6 +770,68 @@ describe('Buyer API Service & Seller Routing Safety Tests', () => {
     assert.strictEqual(responseBody.errorcode, '109');
     assert.strictEqual(responseBody.message, 'FAILED- Duplicate Reference Id');
     assert.strictEqual(responseBody.ref_id, 'dup_123');
+  });
+
+  it('handleBuyerStatus accepts txn_id and optional recharge_date and returns documented aliases', async () => {
+    const queries = [];
+    let responsePayload;
+    const statusService = createBuyerApiService({
+      db: {
+        query: async (sql, params = []) => {
+          queries.push({ sql, params });
+          if (sql.includes('FROM users u')) {
+            return { rowCount: 1, rows: [{ id: 'user-1', username: 'buyer1', role: 'user', status: 'active', api_token: 'token-1' }] };
+          }
+          if (sql.includes('FROM user_whitelisted_ips')) return { rowCount: 0, rows: [] };
+          if (sql.includes('FROM recharge_orders')) {
+            return { rowCount: 1, rows: [{ id: 'order-1', amount_minor: 1000, margin_minor: 100, cost_minor: 900, status: 'successful', idempotency_key: 'REF-1', provider_reference: 'OPT-1', operator_code: 'VI', mobile_number: '9999999999', created_at: new Date('2026-10-24T05:00:00Z'), updated_at: new Date('2026-10-24T05:01:00Z') }] };
+          }
+          if (sql.includes('FROM wallets')) return { rowCount: 1, rows: [{ balance_minor: 25000 }] };
+          return { rowCount: 0, rows: [] };
+        },
+      },
+      sendJson: (_response, statusCode, payload) => { responsePayload = { statusCode, payload }; },
+      getClientIp: () => '127.0.0.1',
+    });
+
+    await statusService.handleBuyerStatus(
+      { method: 'GET', headers: {}, socket: { remoteAddress: '127.0.0.1' } },
+      {},
+      new URL('http://localhost/webservices/api/statusByRefId?api_token=token-1&txn_id=order-1&recharge_date=2026-10-24'),
+    );
+
+    const orderQuery = queries.find(({ sql }) => sql.includes('FROM recharge_orders'));
+    assert.deepEqual(orderQuery.params, ['user-1', 'order-1', '2026-10-24']);
+    assert.equal(responsePayload.statusCode, 200);
+    assert.equal(responsePayload.payload.txn_id, 'order-1');
+    assert.equal(responsePayload.payload.balance, '250.00');
+    assert.equal(responsePayload.payload.tx_status, 'SUCCESS');
+  });
+
+  it('handleBuyerStatus rejects impossible recharge_date values without querying transactions', async () => {
+    const queries = [];
+    let responsePayload;
+    const statusService = createBuyerApiService({
+      db: {
+        query: async (sql) => {
+          queries.push(sql);
+          if (sql.includes('FROM users u')) return { rowCount: 1, rows: [{ id: 'user-1', username: 'buyer1', role: 'user', status: 'active', api_token: 'token-1' }] };
+          return { rowCount: 0, rows: [] };
+        },
+      },
+      sendJson: (_response, statusCode, payload) => { responsePayload = { statusCode, payload }; },
+      getClientIp: () => '127.0.0.1',
+    });
+
+    await statusService.handleBuyerStatus(
+      { method: 'GET', headers: {}, socket: { remoteAddress: '127.0.0.1' } },
+      {},
+      new URL('http://localhost/webservices/api/statusByRefId?api_token=token-1&ref_id=REF-1&recharge_date=2026-02-31'),
+    );
+
+    assert.equal(responsePayload.statusCode, 400);
+    assert.equal(responsePayload.payload.errorcode, 'ERR_INVALID_DATE');
+    assert.equal(queries.some((sql) => sql.includes('FROM recharge_orders')), false);
   });
 });
 

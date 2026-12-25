@@ -2,7 +2,6 @@
 
 const { escapeHtml, useFullWidthContainers } = require('../lib/page-utils');
 const { getUserPanelMenu, renderUserNavigation } = require('../config/user-panel-menu');
-const { getWalletMode } = require('../lib/wallet-helper');
 const { addPanelChrome } = require('../lib/panel-chrome');
 
 module.exports = function createUserIpLogPage({ db, sendJson, httpError }) {
@@ -310,8 +309,7 @@ module.exports = function createUserIpLogPage({ db, sendJson, httpError }) {
       `;
     }).join('');
 
-    const walletMode = await getWalletMode(db).catch(() => 'single');
-    const navigation = renderUserNavigation(walletMode, '/report/ip-log');
+    const navigation = renderUserNavigation('single', '/report/ip-log');
 
     const pageHtml = `<!DOCTYPE html>
 <html lang="en" dir="ltr">

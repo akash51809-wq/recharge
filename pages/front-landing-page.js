@@ -1,6 +1,7 @@
 'use strict';
 
 const { escapeHtml } = require('../lib/page-utils');
+const { getCachedSetting } = require('../lib/website-settings-cache');
 
 module.exports = function createFrontLandingPage({ db, sendJson }) {
   function stripLapu(text) {
@@ -16,56 +17,79 @@ module.exports = function createFrontLandingPage({ db, sendJson }) {
    * Helper: Get current website settings from database
    */
   async function getWebsiteSettings() {
-    try {
-      const res = await db.query('SELECT * FROM website_settings WHERE id = 1');
-      if (res.rows[0]) {
-        const r = res.rows[0];
-        return {
-          websiteName: stripLapu(r.website_name) || 'Easy Recharge Solution',
-          websiteTagline: stripLapu(r.website_tagline) || "India's Leading B2B Multi-Recharge & Stock Exchange Platform",
-          logoUrl: '/api/logo',
-          faviconUrl: '/api/favicon',
-          supportPhone: r.support_phone || '+91 93358 19686',
-          supportWhatsapp: r.support_whatsapp || '+91 93358 19686',
-          supportEmail: r.support_email || 'easyrechargesolution@gmail.com',
-          officeAddress: r.office_address || 'Meerapur, Prayagraj, Uttar Pradesh, India',
-          workingHours: r.working_hours || '24x7 Customer & Stock Support',
-          footerAbout: stripLapu(r.footer_about) || 'Empowering telecom retailers and master distributors across India with lightning-fast multi-recharge services, automated stock swapping, and bank-grade APIs.',
-          socialTelegram: r.social_telegram || '',
-          metaTitle: stripLapu(r.meta_title) || 'Easy Recharge Solution | B2B Recharge & Stock Exchange',
-          metaDescription: stripLapu(r.meta_description) || 'Instant Mobile, DTH, Stock Exchange & Utility Recharge API Platform with 99.99% uptime.',
-          newsTicker: stripLapu(r.news_ticker) || 'Welcome to Easy Recharge Solution - India\'s premier B2B multi-recharge trading platform.',
-          newsTickerEnabled: r.news_ticker_enabled !== false,
-          hasPopup: Boolean(r.login_popup_image_data || r.dashboard_popup_image_data),
-          popupEnabled: Boolean((r.login_popup_image_data || r.dashboard_popup_image_data) && (r.login_popup_enabled === true || r.dashboard_popup_enabled === true || (r.login_popup_enabled !== false && r.dashboard_popup_enabled !== false))),
-          popupLink: r.login_popup_link || r.dashboard_popup_link || '',
-          popupSrc: r.login_popup_image_data ? '/api/login-popup-image' : '/api/dashboard-popup-image',
-          popupUpdatedAt: r.updated_at ? String(r.updated_at) : String(Date.now()),
-        };
-      }
-    } catch (_) {}
-    return {
-      websiteName: 'Easy Recharge Solution',
-      websiteTagline: "India's Leading B2B Multi-Recharge & Stock Exchange Platform",
-      logoUrl: '/api/logo',
-      faviconUrl: '/api/favicon',
-      supportPhone: '+91 93358 19686',
-      supportWhatsapp: '+91 93358 19686',
-      supportEmail: 'easyrechargesolution@gmail.com',
-      officeAddress: 'Meerapur, Prayagraj, Uttar Pradesh, India',
-      workingHours: '24x7 Customer & Stock Support',
-      footerAbout: 'Empowering telecom retailers and master distributors across India with lightning-fast multi-recharge services, automated stock swapping, and bank-grade APIs.',
-      socialTelegram: '',
-      metaTitle: 'Easy Recharge Solution | B2B Recharge & Stock Exchange',
-      metaDescription: 'Instant Mobile, DTH, Stock Exchange & Utility Recharge API Platform with 99.99% uptime.',
-      newsTicker: 'Welcome to Easy Recharge Solution - India\'s premier B2B multi-recharge trading platform.',
-      newsTickerEnabled: true,
-      hasPopup: false,
-      popupEnabled: false,
-      popupLink: '',
-      popupSrc: '/api/login-popup-image',
-      popupUpdatedAt: String(Date.now()),
-    };
+    return getCachedSetting(db, 'front_landing_settings', async () => {
+      try {
+        const res = await db.query(
+          `SELECT website_name, website_tagline, support_phone, support_whatsapp,
+                  support_email, office_address, working_hours, footer_about,
+                  social_telegram, meta_title, meta_description,
+                  whatsapp_group_id, whatsapp_group_no,
+                  social_facebook, social_youtube, social_instagram, social_whatsapp_channel,
+                  news_ticker, news_ticker_enabled,
+                  login_popup_enabled, login_popup_link,
+                  dashboard_popup_enabled, dashboard_popup_link,
+                  updated_at,
+                  (login_popup_image_data IS NOT NULL) AS has_login_popup,
+                  (dashboard_popup_image_data IS NOT NULL) AS has_dashboard_popup
+           FROM website_settings WHERE id = 1`
+        );
+        if (res.rows[0]) {
+          const r = res.rows[0];
+          const hasLoginPopup = Boolean(r.has_login_popup || r.login_popup_image_data);
+          const hasDashPopup = Boolean(r.has_dashboard_popup || r.dashboard_popup_image_data);
+          return {
+            websiteName: stripLapu(r.website_name) || 'Easy Recharge Solution',
+            websiteTagline: stripLapu(r.website_tagline) || "India's Leading B2B Multi-Recharge API Platform",
+            logoUrl: '/api/logo',
+            faviconUrl: '/api/favicon',
+            supportPhone: r.support_phone || '+91 93358 19686',
+            supportWhatsapp: r.support_whatsapp || '+91 93358 19686',
+            supportEmail: r.support_email || 'easyrechargesolution@gmail.com',
+            officeAddress: r.office_address || 'Meerapur, Prayagraj, Uttar Pradesh, India',
+            workingHours: r.working_hours || '24x7 Customer & API Support',
+            footerAbout: stripLapu(r.footer_about) || 'Empowering telecom retailers and API partners across India with lightning-fast multi-recharge services, unified prepaid wallet, and bank-grade APIs.',
+            whatsappGroupId: r.whatsapp_group_id || '',
+            whatsappGroupNo: r.whatsapp_group_no || '',
+            socialFacebook: r.social_facebook || '',
+            socialYoutube: r.social_youtube || '',
+            socialTelegram: r.social_telegram || '',
+            socialInstagram: r.social_instagram || '',
+            socialWhatsappChannel: r.social_whatsapp_channel || '',
+            metaTitle: stripLapu(r.meta_title) || 'Easy Recharge Solution | B2B Multi-Recharge API Platform',
+            metaDescription: stripLapu(r.meta_description) || 'Instant Mobile, DTH & Utility Recharge API Platform with 99.99% uptime.',
+            newsTicker: stripLapu(r.news_ticker) || 'Welcome to Easy Recharge Solution - India\'s premier B2B multi-recharge trading platform.',
+            newsTickerEnabled: r.news_ticker_enabled !== false,
+            hasPopup: Boolean(hasLoginPopup || hasDashPopup),
+            popupEnabled: Boolean((hasLoginPopup || hasDashPopup) && (r.login_popup_enabled === true || r.dashboard_popup_enabled === true || (r.login_popup_enabled !== false && r.dashboard_popup_enabled !== false))),
+            popupLink: r.login_popup_link || r.dashboard_popup_link || '',
+            popupSrc: hasLoginPopup ? '/api/login-popup-image' : '/api/dashboard-popup-image',
+            popupUpdatedAt: r.updated_at ? String(r.updated_at) : String(Date.now()),
+          };
+        }
+      } catch (_) {}
+      return {
+        websiteName: 'Easy Recharge Solution',
+        websiteTagline: "India's Leading B2B Multi-Recharge API Platform",
+        logoUrl: '/api/logo',
+        faviconUrl: '/api/favicon',
+        supportPhone: '+91 93358 19686',
+        supportWhatsapp: '+91 93358 19686',
+        supportEmail: 'easyrechargesolution@gmail.com',
+        officeAddress: 'Meerapur, Prayagraj, Uttar Pradesh, India',
+        workingHours: '24x7 Customer & API Support',
+        footerAbout: 'Empowering telecom retailers and API partners across India with lightning-fast multi-recharge services, unified prepaid wallet, and bank-grade APIs.',
+        socialTelegram: '',
+        metaTitle: 'Easy Recharge Solution | B2B Multi-Recharge API Platform',
+        metaDescription: 'Instant Mobile, DTH & Utility Recharge API Platform with 99.99% uptime.',
+        newsTicker: 'Welcome to Easy Recharge Solution - India\'s premier B2B multi-recharge trading platform.',
+        newsTickerEnabled: true,
+        hasPopup: false,
+        popupEnabled: false,
+        popupLink: '',
+        popupSrc: '/api/login-popup-image',
+        popupUpdatedAt: String(Date.now()),
+      };
+    }, 30_000);
   }
 
   /**
@@ -1197,6 +1221,53 @@ module.exports = function createFrontLandingPage({ db, sendJson }) {
       color: var(--saffron-light);
       transform: translateX(4px);
     }
+    .footer-app-cta {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      margin-top: 16px;
+      padding: 10px 18px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, #2563EB 0%, #1D4ED8 100%);
+      color: #FFFFFF;
+      border: 1px solid rgba(147, 197, 253, 0.35);
+      box-shadow: 0 8px 22px rgba(37, 99, 235, 0.32);
+      text-decoration: none;
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+    .footer-app-cta:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 12px 26px rgba(37, 99, 235, 0.45);
+      color: #FFFFFF;
+    }
+    .footer-app-cta-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.16);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+      color: #FFFFFF;
+    }
+    .footer-app-cta-text {
+      display: flex;
+      flex-direction: column;
+      line-height: 1.15;
+    }
+    .footer-app-cta-sub {
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+      text-transform: uppercase;
+      color: #DBEAFE;
+    }
+    .footer-app-cta-title {
+      font-size: 14px;
+      font-weight: 800;
+      color: #FFFFFF;
+    }
     .footer-bottom {
       border-top: 1px solid rgba(255, 255, 255, 0.1);
       padding-top: 25px;
@@ -1427,14 +1498,14 @@ module.exports = function createFrontLandingPage({ db, sendJson }) {
         <div class="hero-container">
           <div class="hero-left">
             <div class="hero-pill">
-              <i class="fa fa-bolt"></i> INDIA'S PREMIER B2B RECHARGE EXCHANGE
+              <i class="fa fa-bolt"></i> INDIA'S PREMIER B2B RECHARGE PLATFORM
             </div>
             <h1 class="hero-title">
               Next-Gen Multi-Recharge & <br>
-              <span class="hero-title-highlight">Automated Exchange</span>
+              <span class="hero-title-highlight">Automated API Platform</span>
             </h1>
             <p class="hero-desc">
-              ${escapeHtml(s.websiteTagline)}. Experience bank-grade waterfall routing, 99.99% uptime, dual wallet isolation, and lightning-fast recharge execution.
+              ${escapeHtml(s.websiteTagline)}. Experience bank-grade smart routing, 99.99% uptime, unified prepaid wallet, and lightning-fast recharge execution.
             </p>
             <div class="hero-cta-group">
               <a href="/user/login" class="btn btn-saffron btn-lg">
@@ -1462,18 +1533,18 @@ module.exports = function createFrontLandingPage({ db, sendJson }) {
               <div class="hero-badge-item">
                 <div class="hero-badge-icon"><i class="fa fa-wallet"></i></div>
                 <div>
-                  <div class="hero-badge-val">Dual Wallet</div>
-                  <div class="hero-badge-label">Separate Buyer / Seller</div>
+                  <div class="hero-badge-val">Unified Wallet</div>
+                  <div class="hero-badge-label">Instant Prepaid Ledger</div>
                 </div>
               </div>
             </div>
           </div>
 
-          <!-- Hero Right: Live Exchange Simulator Card -->
+          <!-- Hero Right: Live Recharge Simulator Card -->
           <div class="hero-right">
             <div class="hero-card">
               <div class="hero-card-header">
-                <span class="hero-card-title"><i class="fa fa-exchange-alt"></i> Live Stock Exchange Stream</span>
+                <span class="hero-card-title"><i class="fa fa-bolt"></i> Live Recharge API Stream</span>
                 <span style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: #34D399; font-weight: 800;">
                   <span class="live-dot"></span> LIVE AUTO-WATERFALL
                 </span>
@@ -1682,7 +1753,7 @@ module.exports = function createFrontLandingPage({ db, sendJson }) {
           <div class="section-header">
             <span class="section-tag">Calculate Profitability</span>
             <h2 class="section-title">Live Earnings & Margin Calculator</h2>
-            <p class="section-desc">Estimate your instant retail commission based on recharge volume and competitive exchange margins.</p>
+            <p class="section-desc">Estimate your instant retail commission based on recharge volume and competitive recharge margins.</p>
           </div>
           <div class="calc-box">
             <div class="calc-left">
@@ -1976,14 +2047,14 @@ module.exports = function createFrontLandingPage({ db, sendJson }) {
             </div>
 
             <div class="terms-section">
-              <h3 class="terms-section-title"><span class="terms-section-num">3</span> Dual Wallet Operations & Balance Debits</h3>
+              <h3 class="terms-section-title"><span class="terms-section-num">3</span> Unified Prepaid Wallet & Balance Debits</h3>
               <p class="terms-text">
-                The Platform operates using segregated Buyer and Seller balance accounting:
+                The Platform operates using unified single-wallet balance accounting:
               </p>
               <ul class="terms-list">
-                <li><strong>Buyer Wallet:</strong> Exclusively utilized for funding incoming recharges and API purchases. Funds are pre-debited under row-level database locks prior to provider dispatch.</li>
-                <li><strong>Seller Wallet:</strong> Dedicated to accumulating earnings from fulfilled recharge orders and stock liquidity.</li>
-                <li><strong>Exchange Delay & Holding:</strong> Seller earnings are subject to admin-configured holding durations to ensure customer dispute resolution and reconciliation.</li>
+                <li><strong>Prepaid Wallet:</strong> Exclusively utilized for funding incoming recharges and API purchases. Funds are pre-debited under row-level database locks prior to provider dispatch.</li>
+                <li><strong>Instant Settlement:</strong> Recharges are settled against the unified wallet with real-time margin calculation and ledger tracking.</li>
+                <li><strong>Dispute & Reconciliation:</strong> Failed or disputed transactions are verified and refunded accurately per platform policy.</li>
               </ul>
             </div>
 
@@ -2031,8 +2102,17 @@ module.exports = function createFrontLandingPage({ db, sendJson }) {
             <span style="color:var(--saffron-main);"><i class="fa fa-bolt"></i></span> ${escapeHtml(s.websiteName)}
           </div>
           <p class="footer-desc">${escapeHtml(s.footerAbout)}</p>
-          <div style="display:inline-flex; align-items:center; gap:8px; background:rgba(255,107,0,0.15); border:1px solid rgba(255,107,0,0.3); padding:6px 14px; border-radius:var(--radius-pill); font-size:12px; color:#FFB366; font-weight:700;">
-            <i class="fa fa-shield"></i> Bank-Grade TLS & RLS Secured
+          <div style="display:flex; flex-direction:column; align-items:flex-start; gap:10px;">
+            <div style="display:inline-flex; align-items:center; gap:8px; background:rgba(255,107,0,0.15); border:1px solid rgba(255,107,0,0.3); padding:6px 14px; border-radius:var(--radius-pill); font-size:12px; color:#FFB366; font-weight:700;">
+              <i class="fa fa-shield"></i> Bank-Grade TLS & RLS Secured
+            </div>
+            <a id="footer-download-app" href="/downloads/easy-recharge-app.apk" download="EasyRechargeSolution.apk" class="footer-app-cta">
+              <span class="footer-app-cta-icon"><i class="fab fa-android"></i></span>
+              <span class="footer-app-cta-text">
+                <span class="footer-app-cta-sub">Direct Android APK</span>
+                <span class="footer-app-cta-title">Download Mobile App</span>
+              </span>
+            </a>
           </div>
         </div>
 

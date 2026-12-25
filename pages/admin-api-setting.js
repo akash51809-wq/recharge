@@ -97,7 +97,7 @@ module.exports = function createAdminApiSettingPage({ db, httpError, sendJson })
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Developer API Setting - Exchange Admin</title>
+  <title>Developer API Setting - Admin Panel</title>
   <link rel="icon" type="image/x-icon" href="/api/favicon">
   <link rel="stylesheet" href="/assets/plugins/bootstrap/css/bootstrap.css">
   <link rel="stylesheet" href="/assets/css/style.css">

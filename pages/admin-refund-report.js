@@ -59,8 +59,6 @@ module.exports = function createAdminRefundReportPage({
       'Original Txn Date (IST)',
       'Buyer User (Refund To)',
       'Buyer Username',
-      'Seller User (Debited From)',
-      'Seller Username',
       'Mobile Number',
       'Operator',
       'Circle',
@@ -103,8 +101,6 @@ module.exports = function createAdminRefundReportPage({
         sanitize(formatDateTime(row.created_at)),
         sanitize(row.buyer_name || row.buyer_username || 'N/A'),
         sanitize(row.buyer_username || ''),
-        sanitize(row.seller_name || row.seller_username || 'Direct'),
-        sanitize(row.seller_username || ''),
         sanitize(mobile),
         sanitize(row.operator_name || row.operator_code || ''),
         sanitize(row.circle_name || 'All'),
@@ -165,13 +161,7 @@ module.exports = function createAdminRefundReportPage({
       conditions.push(`COALESCE(r.dispute_resolved_at, r.updated_at, r.created_at) < (((${add(filters.toDate)}::date + 1)::timestamp) AT TIME ZONE 'Asia/Kolkata')`);
     }
     if (filters.userId && UUID_REGEX.test(filters.userId)) {
-      if (filters.userRole === 'buyer') {
-        conditions.push(`r.user_id = ${add(filters.userId)}`);
-      } else if (filters.userRole === 'seller') {
-        conditions.push(`r.seller_user_id = ${add(filters.userId)}`);
-      } else {
-        conditions.push(`(r.user_id = ${add(filters.userId)} OR r.seller_user_id = ${add(filters.userId)})`);
-      }
+      conditions.push(`r.user_id = ${add(filters.userId)}`);
     }
     if (filters.refundType === 'admin') {
       conditions.push(`(r.response_payload::text ILIKE '%admin_failed_by%' OR r.dispute_resolution_note ILIKE '%Administrator%')`);
@@ -195,8 +185,6 @@ module.exports = function createAdminRefundReportPage({
         OR r.dispute_resolution_note ILIKE ${add(`%${filters.search}%`)}
         OR u_buyer.username ILIKE ${add(`%${filters.search}%`)}
         OR u_buyer.name ILIKE ${add(`%${filters.search}%`)}
-        OR u_seller.username ILIKE ${add(`%${filters.search}%`)}
-        OR u_seller.name ILIKE ${add(`%${filters.search}%`)}
       )`);
     }
 
@@ -205,19 +193,17 @@ module.exports = function createAdminRefundReportPage({
     const limitClause = isCsvDownload ? 'LIMIT 2000' : `LIMIT ${filters.limit}`;
 
     const query = `
-      SELECT r.id, r.user_id, r.seller_user_id, r.seller_api_id, r.mobile_number, r.mobile_ciphertext,
+      SELECT r.id, r.user_id, r.mobile_number, r.mobile_ciphertext,
              r.operator_name, r.operator_code, r.circle_name, r.amount_minor, r.margin_minor,
-             r.cost_minor, r.seller_margin_minor, r.status, r.idempotency_key, r.provider_reference,
+             r.cost_minor, r.status, r.idempotency_key, r.provider_reference,
              r.response_payload, r.with_gst, r.created_at, r.updated_at,
              r.dispute_status, r.dispute_reason, r.dispute_resolution_note,
              r.dispute_created_at, r.dispute_resolved_at,
              u_buyer.username AS buyer_username, u_buyer.name AS buyer_name, u_buyer.business_name AS buyer_business,
-             u_seller.username AS seller_username, u_seller.name AS seller_name, u_seller.business_name AS seller_business,
              d.dispute_code, d.reason AS d_reason, d.status AS d_status, d.resolution_note AS d_note,
              w_ref.id AS wallet_entry_id, w_ref.idempotency_key AS wallet_idempotency_key, w_ref.amount_minor AS wallet_refund_minor
       FROM recharge_orders r
       LEFT JOIN users u_buyer ON u_buyer.id = r.user_id
-      LEFT JOIN users u_seller ON u_seller.id = r.seller_user_id
       LEFT JOIN recharge_disputes d ON d.order_id = r.id
       LEFT JOIN wallet_entries w_ref ON w_ref.reference_id = r.id AND (w_ref.entry_type = 'refund' OR w_ref.reference_type = 'admin_failed_refund')
       ${whereClause}
@@ -305,8 +291,6 @@ module.exports = function createAdminRefundReportPage({
           recharge_order: {
             id: row.id,
             user_id: row.user_id,
-            seller_user_id: row.seller_user_id,
-            seller_api_id: row.seller_api_id,
             mobile_number: mobile,
             operator_name: row.operator_name,
             operator_code: row.operator_code,
@@ -329,12 +313,6 @@ module.exports = function createAdminRefundReportPage({
             name: row.buyer_name,
             username: row.buyer_username,
             business_name: row.buyer_business,
-          },
-          seller_user: {
-            id: row.seller_user_id,
-            name: row.seller_name,
-            username: row.seller_username,
-            business_name: row.seller_business,
           },
           dispute_record: row.dispute_code ? {
             code: row.dispute_code,
@@ -370,12 +348,6 @@ module.exports = function createAdminRefundReportPage({
             <td>
               <strong class="text-dark d-block" style="font-size:12.5px;">${escapeHtml(row.buyer_name || row.buyer_username || 'N/A')}</strong>
               <small class="text-muted text-monospace">@${escapeHtml(row.buyer_username || 'n/a')}</small>
-            </td>
-            <td>
-              ${row.seller_user_id ? `
-                <strong class="text-dark d-block" style="font-size:12.5px;">${escapeHtml(row.seller_name || row.seller_username || 'Seller')}</strong>
-                <small class="text-muted text-monospace">@${escapeHtml(row.seller_username || 'seller')}</small>
-              ` : '<span class="badge badge-light border text-muted">Direct / None</span>'}
             </td>
             <td>
               <strong class="text-dark font-weight-bold font-monospace">${escapeHtml(mobile)}</strong>
@@ -440,7 +412,7 @@ module.exports = function createAdminRefundReportPage({
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Refund Report - Exchange Admin</title>
+  <title>Refund Report - Admin Panel</title>
   <link rel="stylesheet" href="/assets/plugins/bootstrap/css/bootstrap.css">
   <link rel="stylesheet" href="/assets/css/style.css">
   <link rel="stylesheet" href="/assets/css/dark.css">
@@ -602,16 +574,6 @@ module.exports = function createAdminRefundReportPage({
                     </select>
                   </div>
 
-                  <!-- User Role -->
-                  <div class="col-12 col-sm-6 col-md-3 form-group">
-                    <label class="small font-weight-bold text-muted mb-1">Role in Refund</label>
-                    <select name="userRole" class="form-control form-control-sm">
-                      <option value="all"${filters.userRole === 'all' ? ' selected' : ''}>Any Role (Buyer or Seller)</option>
-                      <option value="buyer"${filters.userRole === 'buyer' ? ' selected' : ''}>Buyer (Refund Recipient)</option>
-                      <option value="seller"${filters.userRole === 'seller' ? ' selected' : ''}>Seller (Debited / Reversed)</option>
-                    </select>
-                  </div>
-
                   <!-- Refund Type / Source -->
                   <div class="col-12 col-sm-6 col-md-3 form-group">
                     <label class="small font-weight-bold text-muted mb-1">Refund Source / Initiator</label>
@@ -686,7 +648,6 @@ module.exports = function createAdminRefundReportPage({
                     <th>Refund Date &amp; Time (IST)</th>
                     <th>Order &amp; Ref ID</th>
                     <th>Buyer (Refund To)</th>
-                    <th>Seller (Debited From)</th>
                     <th>Mobile &amp; Operator</th>
                     <th class="text-right">Gross (₹)</th>
                     <th class="text-right">Rev. Margin</th>
@@ -728,7 +689,7 @@ module.exports = function createAdminRefundReportPage({
             </li>
             <li class="nav-item">
               <a class="nav-link font-weight-bold" id="tab-parties-link" data-toggle="tab" href="#tab-parties" role="tab">
-                <i class="fa fa-users mr-1 text-info"></i> users (Buyer &amp; Seller)
+                <i class="fa fa-user mr-1 text-info"></i> Buyer User
               </a>
             </li>
             <li class="nav-item">
@@ -760,13 +721,9 @@ module.exports = function createAdminRefundReportPage({
             <!-- 2. users -->
             <div class="tab-pane fade" id="tab-parties" role="tabpanel">
               <div class="row">
-                <div class="col-md-6">
+                <div class="col-md-12">
                   <h6 class="font-weight-bold text-primary mb-2"><i class="fa fa-user mr-1"></i> Buyer Details (Refund Recipient)</h6>
                   <table class="table table-sm table-bordered" style="font-size:12.5px;" id="inspectBuyerTable"></table>
-                </div>
-                <div class="col-md-6">
-                  <h6 class="font-weight-bold text-dark mb-2"><i class="fa fa-server mr-1"></i> Seller Details (Sales Reversal)</h6>
-                  <table class="table table-sm table-bordered" style="font-size:12.5px;" id="inspectSellerTable"></table>
                 </div>
               </div>
             </div>
@@ -866,7 +823,7 @@ module.exports = function createAdminRefundReportPage({
       rHtml += '<tr><th class="bg-light">dispute_resolution_note</th><td>' + (r.dispute_resolution_note || '-') + '</td></tr>';
       $('#inspectRechargeTable').html(rHtml);
 
-      // 2. Fill Buyer & Seller
+      // 2. Fill Buyer Details
       const b = data.buyer_user || {};
       let bHtml = '';
       bHtml += '<tr><th class="bg-light" style="width:140px;">User ID</th><td class="font-monospace small">' + (b.id || '-') + '</td></tr>';
@@ -874,14 +831,6 @@ module.exports = function createAdminRefundReportPage({
       bHtml += '<tr><th class="bg-light">Full Name</th><td>' + (b.name || '-') + '</td></tr>';
       bHtml += '<tr><th class="bg-light">Business Name</th><td>' + (b.business_name || '-') + '</td></tr>';
       $('#inspectBuyerTable').html(bHtml);
-
-      const s = data.seller_user || {};
-      let sHtml = '';
-      sHtml += '<tr><th class="bg-light" style="width:140px;">Seller User ID</th><td class="font-monospace small">' + (s.id || '-') + '</td></tr>';
-      sHtml += '<tr><th class="bg-light">Username</th><td class="font-weight-bold text-dark font-monospace">@' + (s.username || '-') + '</td></tr>';
-      sHtml += '<tr><th class="bg-light">Full Name</th><td>' + (s.name || '-') + '</td></tr>';
-      sHtml += '<tr><th class="bg-light">Business Name</th><td>' + (s.business_name || '-') + '</td></tr>';
-      $('#inspectSellerTable').html(sHtml);
 
       // 3. Fill Wallet Entries
       const w = data.wallet_refund_entry || {};

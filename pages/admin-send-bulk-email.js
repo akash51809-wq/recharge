@@ -1,649 +1,523 @@
 'use strict';
 
-const { escapeHtml, useFullWidthContainers } = require('../lib/page-utils');
-const { renderAdminNavigation } = require('../config/admin-panel-menu');
-const { addPanelChrome } = require('../lib/panel-chrome');
+const { escapeHtml } = require('../lib/page-utils');
+const { renderAdminShellPage } = require('../lib/admin-dashboard-ui');
 
+/**
+ * Admin Send Bulk Email Page (`/admin/extra/send-bulk-email`).
+ * Compact 3D Frosted Ice-Blue UI with:
+ *   - User status filter (All / Active / Inactive) + single/multiple user selector
+ *   - Email Subject box
+ *   - Rich Email Editor toolbar (fonts, sizes, colors, lists, alignment, link, preview, attachment)
+ *   - Click-to-insert Keywords ([NAME] = Firm Name, [PERSON_NAME], [USERNAME], [EMAIL], [MOBILE], [BALANCE], [USER_TYPE], [DATE])
+ *   - Dispatches via bulk SMTP BCC when non-personalized & SMTP enabled, or 1-by-1 fallback when personalized / required.
+ */
 module.exports = function createAdminSendBulkEmailPage({ db }) {
   async function sendAdminSendBulkEmailPage(admin, response) {
-    // Fetch users for target selection
     const res = await db.query(
-      `SELECT id, username, name, email, status
-       FROM users
-       WHERE role = 'user' AND deleted_at IS NULL
-       ORDER BY name ASC, username ASC
-       LIMIT 2000`
+      `SELECT u.id, u.username, u.name, COALESCE(u.business_name, '') AS business_name,
+              u.email, u.status, COALESCE(u.user_type, 'API') AS user_type,
+              COALESCE(w.balance_minor, 0)::text AS balance_minor
+       FROM users u
+       LEFT JOIN wallets w ON w.user_id = u.id AND w.currency = 'INR'
+       WHERE u.role = 'user' AND u.deleted_at IS NULL
+       ORDER BY COALESCE(NULLIF(u.business_name, ''), u.name, u.username) ASC
+       LIMIT 2000`,
     ).catch(() => ({ rows: [] }));
 
-    const users = (res.rows || []).map(u => {
+    const users = (res.rows || []).map((u) => {
       const email = String(u.email || '').trim().toLowerCase();
+      const firm = String(u.business_name || u.name || u.username || 'User').trim();
       return {
         id: u.id,
         username: u.username || '',
         name: u.name || u.username || 'User',
-        status: u.status || 'active',
-        email: email,
+        firmName: firm,
+        userType: u.user_type || 'API',
+        status: String(u.status || 'active').toLowerCase() === 'active' ? 'active' : 'inactive',
+        email,
+        balance: (Number(BigInt(u.balance_minor || 0)) / 100).toFixed(2),
         hasEmail: Boolean(email && email.includes('@')),
       };
     });
 
     const safeUsersJson = JSON.stringify(users).replace(/</g, '\\u003c');
 
-    const html = `<!DOCTYPE html>
-<html lang="en" dir="ltr">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Send Bulk Email - Exchange Admin</title>
-  <link rel="stylesheet" href="/assets/plugins/bootstrap/css/bootstrap.css">
-  <link rel="stylesheet" href="/assets/css/style.css">
-  <link rel="stylesheet" href="/assets/css/dark.css">
-  <link rel="stylesheet" href="/assets/css/skins.css">
-  <link rel="stylesheet" href="/assets/css/icons.css">
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-  <style>
-    body { background-color: #f1f5f9; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-    .card-custom {
-      border-radius: 12px;
-      border: 1px solid #e2e8f0;
-      background: #ffffff;
-      box-shadow: 0 4px 16px rgba(0,0,0,0.04);
-      margin-bottom: 24px;
-      overflow: hidden;
-    }
-    .card-custom .card-header {
-      background: #ffffff;
-      border-bottom: 1px solid #e2e8f0;
-      padding: 16px 20px;
-    }
-    .card-custom .card-body {
-      padding: 24px;
-    }
-    .option-pill-radio { display: none; }
-    .option-pill-label {
-      cursor: pointer;
-      padding: 8px 18px;
-      border-radius: 20px;
-      font-weight: 600;
-      font-size: 13px;
-      border: 1.5px solid #cbd5e1;
-      background: #fff;
-      color: #475569;
-      transition: all 0.2s;
-      margin-right: 8px;
-      margin-bottom: 8px;
-      display: inline-flex;
-      align-items: center;
-    }
-    .option-pill-label:hover {
-      border-color: #2563eb;
-      color: #1d4ed8;
-    }
-    .option-pill-radio:checked + .option-pill-label {
-      background: #2563eb;
-      border-color: #2563eb;
-      color: #fff;
-      box-shadow: 0 2px 8px rgba(37,99,235,0.3);
-    }
-    .keyword-badge {
-      display: inline-flex;
-      align-items: center;
-      background: #e0f2fe;
-      color: #0369a1;
-      padding: 5px 12px;
-      border-radius: 6px;
-      font-family: SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      font-weight: 700;
-      font-size: 13px;
-      cursor: pointer;
-      border: 1px solid #bae6fd;
-      transition: all 0.15s;
-    }
-    .keyword-badge:hover {
-      background: #0284c7;
-      color: #fff;
-      border-color: #0284c7;
-      transform: translateY(-1px);
-    }
-    .users-selection-box {
-      border: 1px solid #cbd5e1;
-      border-radius: 8px;
-      background: #f8fafc;
-      padding: 12px;
-      max-height: 260px;
-      overflow-y: auto;
-    }
-    .user-chip {
-      background: #e2e8f0;
-      color: #1e293b;
-      padding: 4px 10px;
-      border-radius: 16px;
-      font-size: 12px;
-      font-weight: 600;
-      display: inline-flex;
-      align-items: center;
-      margin: 3px;
-    }
-    .user-chip .btn-remove {
-      margin-left: 6px;
-      cursor: pointer;
-      color: #64748b;
-      font-weight: bold;
-    }
-    .user-chip .btn-remove:hover {
-      color: #ef4444;
-    }
-  </style>
-</head>
-<body>
-<div class="page">
-  <div class="page-main">
-    
-    <!-- Standard Top Header -->
-    <div class="app-header header sticky">
-      <div class="container-fluid main-container">
-        <div class="d-flex align-items-center">
-          <a class="header-brand" href="/admin/">
-            <img src="/api/logo" class="header-brand-img desktop-logo" alt="Logo" style="height:36px;max-width:180px;object-fit:contain;" onerror="this.src='/assets/images/brand/logo.png'">
-          </a>
-          <div class="ms-auto d-flex order-lg-2">
-            <span class="badge bg-primary text-white p-2 px-3 fw-bold"><i class="fa fa-user-shield me-1"></i> Admin Panel</span>
+    const keywordsList = [
+      { token: '[NAME]', desc: 'Firm Name' },
+      { token: '[PERSON_NAME]', desc: 'Contact Person' },
+      { token: '[USERNAME]', desc: 'User ID (Mobile)' },
+      { token: '[EMAIL]', desc: 'Email Address' },
+      { token: '[MOBILE]', desc: 'Mobile No' },
+      { token: '[BALANCE]', desc: 'Wallet Balance' },
+      { token: '[USER_TYPE]', desc: 'User Type' },
+      { token: '[DATE]', desc: 'Today Date' },
+    ];
+
+    const extraCss = `
+      .sbe-grid {
+        display: grid;
+        grid-template-columns: minmax(300px, 0.95fr) minmax(420px, 1.45fr);
+        gap: 10px;
+        align-items: start;
+      }
+      @media (max-width: 1024px) {
+        .sbe-grid { grid-template-columns: 1fr; }
+      }
+      .sbe-card {
+        background: var(--card-surface);
+        border: 1px solid rgba(255, 255, 255, 0.95);
+        border-top: 2.5px solid #0284c7;
+        border-radius: 13px;
+        box-shadow: var(--card-shadow);
+        overflow: hidden;
+      }
+      .sbe-card-head {
+        padding: 8px 13px;
+        background: linear-gradient(135deg, #0284c7, #0369a1);
+        color: #fff; font-size: 12.5px; font-weight: 800;
+        display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px;
+      }
+      .sbe-card-body { padding: 10px 12px; }
+      .sbe-lbl {
+        display: block; font-size: 11px; font-weight: 800; color: #1e3a5f; margin-bottom: 4px; text-transform: uppercase;
+      }
+      .sbe-input, .sbe-select {
+        width: 100%; height: 33px; padding: 4px 10px; font-size: 12px; font-weight: 600;
+        color: #0f2942; background: #fff; border: 1px solid #cbd9e8; border-radius: 8px; outline: none;
+      }
+      .sbe-input:focus, .sbe-select:focus { border-color: #0284c7; box-shadow: 0 0 0 2.5px rgba(2,132,199,0.16); }
+
+      .sbe-pill-group { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+      .sbe-pill-btn {
+        border: 1px solid #cbd9e8; background: #f8fbff; color: #334155;
+        padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700; cursor: pointer;
+      }
+      .sbe-pill-btn.active {
+        background: linear-gradient(135deg, #0284c7, #0369a1); border-color: #0284c7; color: #fff;
+      }
+
+      .sbe-user-list {
+        border: 1px solid #cbd9e8; border-radius: 9px; background: #f8fbff;
+        max-height: 295px; overflow-y: auto; padding: 5px;
+      }
+      .sbe-user-item {
+        display: flex; align-items: center; justify-content: space-between; gap: 6px;
+        padding: 5px 8px; border-radius: 7px; font-size: 11.5px; cursor: pointer;
+        border-bottom: 1px solid #eef4fa;
+      }
+      .sbe-user-item:hover { background: #e0f2fe; }
+      .sbe-user-item label {
+        display: flex; align-items: center; gap: 7px; margin: 0; cursor: pointer; flex: 1; min-width: 0;
+      }
+      .sbe-chips {
+        display: flex; flex-wrap: wrap; gap: 4px; max-height: 68px; overflow-y: auto; margin-top: 6px;
+      }
+      .sbe-chip {
+        display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px;
+        background: #dbeafe; color: #1e40af; border-radius: 999px; font-size: 10.5px; font-weight: 700;
+      }
+      .sbe-chip button {
+        border: none; background: none; padding: 0; font-size: 12px; color: #1e3a8a; cursor: pointer; font-weight: 900;
+      }
+
+      .sbe-editor-toolbar {
+        display: flex; flex-wrap: wrap; align-items: center; gap: 4px;
+        padding: 6px 8px; background: #f1f6fc; border: 1px solid #cbd9e8; border-bottom: none;
+        border-radius: 9px 9px 0 0;
+      }
+      .sbe-tb-btn {
+        height: 26px; min-width: 26px; padding: 0 7px; border: 1px solid #cbd5e1;
+        background: #fff; color: #1e293b; border-radius: 5px; font-size: 11.5px; font-weight: 700; cursor: pointer;
+      }
+      .sbe-tb-btn:hover { background: #e0f2fe; border-color: #38bdf8; color: #0369a1; }
+      .sbe-tb-select {
+        height: 26px; font-size: 11px; font-weight: 700; border: 1px solid #cbd5e1;
+        border-radius: 5px; background: #fff; padding: 0 5px;
+      }
+      .sbe-editor-box {
+        min-height: 185px; max-height: 310px; overflow-y: auto;
+        padding: 10px 12px; font-size: 13px; line-height: 1.5; color: #0f172a;
+        background: #fff; border: 1px solid #cbd9e8; border-radius: 0 0 9px 9px; outline: none;
+      }
+      .sbe-editor-box:focus { border-color: #0284c7; box-shadow: 0 0 0 2.5px rgba(2,132,199,0.14); }
+      .sbe-editor-box:empty::before { content: attr(data-placeholder); color: #94a3b8; }
+
+      .sbe-kw-wrap {
+        display: flex; flex-wrap: wrap; gap: 5px; padding: 7px 9px;
+        background: #f8fbff; border: 1px solid #dbe7f4; border-radius: 9px; margin-top: 8px;
+      }
+      .sbe-kw-chip {
+        display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px;
+        background: #e0f2fe; border: 1px solid #bae6fd; border-radius: 6px;
+        font-size: 11px; font-weight: 700; color: #0369a1; cursor: pointer;
+      }
+      .sbe-kw-chip code { color: #0c4a6e; font-weight: 800; }
+      .sbe-kw-chip:hover { background: #0284c7; color: #fff; border-color: #0284c7; }
+      .sbe-kw-chip:hover code { color: #fff; }
+
+      .sbe-alert {
+        display: none; padding: 8px 12px; border-radius: 9px; font-size: 12px; font-weight: 700; margin-bottom: 8px;
+      }
+      .sbe-alert.show { display: block; }
+      .sbe-alert.ok { background: #dcfce7; border: 1px solid #86efac; color: #166534; }
+      .sbe-alert.err { background: #fee2e2; border: 1px solid #fecaca; color: #991b1b; }
+
+      .sbe-footer {
+        display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+        margin-top: 9px; padding-top: 8px; border-top: 1px dashed #dbe7f4;
+      }
+      .sbe-btn-send {
+        border: none; border-radius: 9px; padding: 8px 20px;
+        background: linear-gradient(135deg, #059669, #047857); color: #fff;
+        font-size: 12.5px; font-weight: 800; cursor: pointer;
+        box-shadow: 0 5px 12px -4px rgba(5,150,105,0.45);
+      }
+      .sbe-btn-send:disabled { opacity: 0.6; cursor: not-allowed; }
+    `;
+
+    const bodyHtml = `
+      <div id="sbeAlert" class="sbe-alert" role="status" aria-live="polite"></div>
+
+      <div class="sbe-grid">
+        <!-- Left Card: Choose Users + Status Filter -->
+        <section class="sbe-card" aria-label="Choose Email Recipients">
+          <div class="sbe-card-head">
+            <span><i class="fa fa-users mr-1"></i> Choose Users</span>
+            <span class="badge badge-light text-primary font-weight-bold" id="sbeTargetBadge">0 Selected</span>
           </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Standard Admin Horizontal Navigation Menu Bar -->
-    ${renderAdminNavigation('/admin/settings/send-bulk-email')}
-
-    <!-- Main Content Area -->
-    <div class="main-content hor-content mt-0">
-      <div class="side-app">
-        <div class="main-container container-fluid py-4 px-4">
-
-          <!-- Page Header & Breadcrumbs (Clean, no extra tabs) -->
-          <div class="page-header d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
-            <div>
-              <h1 class="page-title text-primary"><i class="fa fa-envelope me-2"></i>Send Bulk Email</h1>
-              <ol class="breadcrumb">
-                <li class="breadcrumb-item"><a href="/admin/">Admin</a></li>
-                <li class="breadcrumb-item">Settings</li>
-                <li class="breadcrumb-item active" aria-current="page">Send Bulk Email</li>
-              </ol>
+          <div class="sbe-card-body">
+            <span class="sbe-lbl">Filter by User Status</span>
+            <div class="sbe-pill-group" id="sbeStatusFilterGroup">
+              <button type="button" class="sbe-pill-btn active" data-status-filter="all">All (Active &amp; Inactive)</button>
+              <button type="button" class="sbe-pill-btn" data-status-filter="active">Active Only</button>
+              <button type="button" class="sbe-pill-btn" data-status-filter="inactive">Inactive Only</button>
             </div>
-            <div>
-              <span id="targetBadge" class="badge badge-primary p-2 px-3" style="font-size:13px;">
-                <i class="fa fa-users mr-1"></i>Target: <span id="targetCount">0</span> Users
-              </span>
+
+            <div class="d-flex align-items-center justify-content-between mb-2" style="gap:6px;">
+              <input type="text" id="sbeUserSearch" class="sbe-input" style="height:30px;" placeholder="Search firm, name, mobile or email...">
+              <button type="button" id="btnSbeSelectAll" class="btn btn-xs btn-outline-primary font-weight-bold text-nowrap">Select All</button>
+              <button type="button" id="btnSbeClearAll" class="btn btn-xs btn-outline-secondary font-weight-bold text-nowrap">Clear</button>
             </div>
+
+            <div class="sbe-user-list" id="sbeUserList"></div>
+            <div class="sbe-chips" id="sbeSelectedChips"></div>
           </div>
+        </section>
 
-          <!-- Instant Notification Alert Container -->
-          <div id="instantNoticeContainer" style="display:none;"></div>
+        <!-- Right Card: Email Subject, Rich Editor, Keywords & Send -->
+        <section class="sbe-card" aria-label="Compose Bulk Email">
+          <div class="sbe-card-head">
+            <span><i class="fa fa-envelope mr-1"></i> Compose Email</span>
+            <a href="/admin/extra/message-logs" style="color:#e0f2fe;font-size:11px;text-decoration:underline;">View Message Logs</a>
+          </div>
+          <div class="sbe-card-body">
+            <div class="mb-2">
+              <label class="sbe-lbl" for="sbeSubject">Email Subject *</label>
+              <input type="text" id="sbeSubject" class="sbe-input" placeholder="Enter email subject (supports keywords like [NAME])" maxlength="200">
+            </div>
 
-          <div class="row">
-            <div class="col-xl-9 col-lg-11 mx-auto">
-              <div class="card-custom">
-                <div class="card-header d-flex justify-content-between align-items-center">
-                  <span class="font-weight-bold text-dark" style="font-size:15px;">
-                    <i class="fa fa-pen mr-2 text-primary"></i>Compose Broadcast Email
-                  </span>
-                </div>
-                <div class="card-body">
-                  
-                  <!-- 1. Recipient Target Selection -->
-                  <div class="form-group mb-4">
-                    <label class="font-weight-bold text-dark d-block mb-2">
-                      <i class="fa fa-users text-muted mr-1"></i>Choose Recipients:
-                    </label>
-                    <div class="option-pill-group d-flex flex-wrap">
-                      <input type="radio" class="option-pill-radio" name="recipientMode" id="modeSpecific" value="specific">
-                      <label class="option-pill-label" for="modeSpecific">
-                        <i class="fa fa-user-check mr-1"></i>Choose Specific User
-                      </label>
-
-                      <input type="radio" class="option-pill-radio" name="recipientMode" id="modeAll" value="all" checked>
-                      <label class="option-pill-label" for="modeAll">
-                        <i class="fa fa-users mr-1"></i>All User
-                      </label>
-                    </div>
-                  </div>
-
-                  <!-- 2. Sub-option for All Users (All, Active, Inactive) -->
-                  <div id="subFilterAllContainer" class="form-group mb-4 p-3 bg-light rounded" style="border: 1px dashed #cbd5e1;">
-                    <label class="font-weight-bold text-muted small text-uppercase d-block mb-2">
-                      Filter Users Status:
-                    </label>
-                    <div class="option-pill-group d-flex flex-wrap mb-0">
-                      <input type="radio" class="option-pill-radio" name="userStatusFilter" id="statusAll" value="all" checked>
-                      <label class="option-pill-label" for="statusAll">
-                        <i class="fa fa-layer-group mr-1"></i>All Users
-                      </label>
-
-                      <input type="radio" class="option-pill-radio" name="userStatusFilter" id="statusActive" value="active">
-                      <label class="option-pill-label" for="statusActive">
-                        <i class="fa fa-circle-check text-success mr-1"></i>Active Users Only
-                      </label>
-
-                      <input type="radio" class="option-pill-radio" name="userStatusFilter" id="statusInactive" value="inactive">
-                      <label class="option-pill-label" for="statusInactive">
-                        <i class="fa fa-circle-xmark text-danger mr-1"></i>Inactive / Blocked Users
-                      </label>
-                    </div>
-                  </div>
-
-                  <!-- 3. Specific User Selection Container (hidden by default) -->
-                  <div id="specificUserContainer" class="form-group mb-4" style="display:none;">
-                    <label class="font-weight-bold text-dark d-block mb-1">
-                      Search &amp; Select Users:
-                    </label>
-                    <div class="input-group mb-2">
-                      <div class="input-group-prepend">
-                        <span class="input-group-text bg-white"><i class="fa fa-search text-muted"></i></span>
-                      </div>
-                      <input type="text" id="userSearchInput" class="form-control" placeholder="Search by Firm Name, Username or Email...">
-                      <div class="input-group-append">
-                        <button class="btn btn-outline-secondary btn-sm" type="button" id="btnSelectAllFiltered">Select All</button>
-                        <button class="btn btn-outline-secondary btn-sm" type="button" id="btnClearSelected">Clear</button>
-                      </div>
-                    </div>
-
-                    <div class="users-selection-box mb-2" id="userCheckboxList">
-                      <!-- Checkbox items rendered via JS -->
-                    </div>
-
-                    <div id="selectedChipsContainer" class="mt-2" style="min-height:30px;">
-                      <span class="text-muted small">Selected Users: </span>
-                      <div id="chipsList" class="d-inline"></div>
-                    </div>
-                  </div>
-
-                  <!-- 4. Email Subject Box -->
-                  <div class="form-group mb-3">
-                    <label for="emailSubject" class="font-weight-bold text-dark mb-1">
-                      <i class="fa fa-heading text-primary mr-1"></i>Subject:
-                    </label>
-                    <input type="text" id="emailSubject" class="form-control" placeholder="Enter email subject here... (e.g. Important Update for [NAME])">
-                  </div>
-
-                  <!-- 5. Email Message Box -->
-                  <div class="form-group mb-4">
-                    <div class="d-flex justify-content-between align-items-center mb-1">
-                      <label for="emailMessage" class="font-weight-bold text-dark mb-0">
-                        <i class="fa fa-align-left text-primary mr-1"></i>Type your msg here:
-                      </label>
-                      <span id="msgStats" class="text-muted small">0 characters | 0 words</span>
-                    </div>
-                    <textarea id="emailMessage" class="form-control" rows="8" style="font-size:14px; line-height:1.6;" placeholder="Type your email message here... You can use [NAME] to insert each user's Firm Name."></textarea>
-                  </div>
-
-                  <!-- 6. Keyword Card -->
-                  <div class="card mb-4 border-info" style="background:#f0f9ff; border-radius:8px;">
-                    <div class="card-body p-3">
-                      <div class="d-flex align-items-center justify-content-between mb-2">
-                        <span class="font-weight-bold text-primary" style="font-size:13px;">
-                          <i class="fa fa-tag mr-1"></i>Available Personalization Keyword
-                        </span>
-                        <span class="text-muted small">Click keyword below to insert into Subject or Message</span>
-                      </div>
-                      <div class="table-responsive">
-                        <table class="table table-sm table-bordered bg-white mb-0" style="font-size:13px;">
-                          <thead class="thead-light">
-                            <tr>
-                              <th style="width:160px;">Keyword</th>
-                              <th>Description</th>
-                              <th style="width:120px;" class="text-center">Action</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            <tr>
-                              <td><span class="keyword-badge" id="btnInsertName">[NAME]</span></td>
-                              <td class="font-weight-bold text-dark">Firm Name / User Name (e.g. goyalpay)</td>
-                              <td class="text-center">
-                                <button type="button" class="btn btn-xs btn-outline-primary btn-insert-keyword" data-keyword="[NAME]">
-                                  <i class="fa fa-plus mr-1"></i>Insert
-                                </button>
-                              </td>
-                            </tr>
-                          </tbody>
-                        </table>
-                      </div>
-                      <small class="text-muted mt-2 d-block">
-                        <i class="fa fa-info-circle mr-1 text-info"></i>ईमेल भेजते समय [NAME] प्रत्येक यूजर के वास्तविक फर्म नेम / नाम से अपने आप बदल जाएगा।
-                      </small>
-                    </div>
-                  </div>
-
-                  <!-- 7. Submit Button -->
-                  <div class="d-flex align-items-center justify-content-between flex-wrap">
-                    <button type="button" id="btnSendEmail" class="btn btn-primary btn-lg px-4 font-weight-bold shadow-sm">
-                      <i class="fa fa-paper-plane mr-2"></i>Send Bulk Email
-                    </button>
-                    <div id="sendingNotice" class="text-muted small mt-2 mt-sm-0" style="display:none;">
-                      <span class="spinner-border spinner-border-sm text-primary mr-1"></span>Sending email...
-                    </div>
-                  </div>
-
+            <div class="mb-1">
+              <div class="d-flex align-items-center justify-content-between mb-1">
+                <label class="sbe-lbl mb-0">Type Message *</label>
+                <div class="d-flex align-items-center" style="gap:8px;">
+                  <label class="small font-weight-bold mb-0 text-primary" style="cursor:pointer;">
+                    <i class="fa fa-paperclip"></i> Attach File
+                    <input type="file" id="sbeAttachment" accept=".pdf,.png,.jpg,.jpeg,.webp" style="display:none;">
+                  </label>
+                  <span id="sbeAttachName" class="small text-muted"></span>
                 </div>
               </div>
+
+              <!-- Rich Email Toolbar -->
+              <div class="sbe-editor-toolbar" id="sbeToolbar">
+                <select class="sbe-tb-select" id="tbFontName" title="Font Family">
+                  <option value="Arial">Arial</option>
+                  <option value="Segoe UI">Segoe UI</option>
+                  <option value="Georgia">Georgia</option>
+                  <option value="Courier New">Monospace</option>
+                </select>
+                <select class="sbe-tb-select" id="tbFontSize" title="Font Size">
+                  <option value="2">Small</option>
+                  <option value="3" selected>Normal</option>
+                  <option value="4">Medium</option>
+                  <option value="5">Large</option>
+                </select>
+                <button type="button" class="sbe-tb-btn" data-cmd="bold" title="Bold"><b>B</b></button>
+                <button type="button" class="sbe-tb-btn" data-cmd="italic" title="Italic"><i>I</i></button>
+                <button type="button" class="sbe-tb-btn" data-cmd="underline" title="Underline"><u>U</u></button>
+                <button type="button" class="sbe-tb-btn" data-cmd="strikeThrough" title="Strikethrough"><s>S</s></button>
+                <input type="color" id="tbForeColor" value="#0f172a" title="Text Color" style="width:24px;height:24px;border:1px solid #cbd5e1;border-radius:4px;padding:0;cursor:pointer;">
+                <input type="color" id="tbHiliteColor" value="#fef08a" title="Highlight Color" style="width:24px;height:24px;border:1px solid #cbd5e1;border-radius:4px;padding:0;cursor:pointer;">
+                <button type="button" class="sbe-tb-btn" data-cmd="justifyLeft" title="Align Left"><i class="fa fa-align-left"></i></button>
+                <button type="button" class="sbe-tb-btn" data-cmd="justifyCenter" title="Align Center"><i class="fa fa-align-center"></i></button>
+                <button type="button" class="sbe-tb-btn" data-cmd="justifyRight" title="Align Right"><i class="fa fa-align-right"></i></button>
+                <button type="button" class="sbe-tb-btn" data-cmd="insertUnorderedList" title="Bullet List"><i class="fa fa-list-ul"></i></button>
+                <button type="button" class="sbe-tb-btn" data-cmd="insertOrderedList" title="Numbered List"><i class="fa fa-list-ol"></i></button>
+                <button type="button" class="sbe-tb-btn" id="btnTbLink" title="Insert Link"><i class="fa fa-link"></i></button>
+                <button type="button" class="sbe-tb-btn" data-cmd="removeFormat" title="Clear Formatting"><i class="fa fa-eraser"></i></button>
+              </div>
+              <div id="sbeEditor" class="sbe-editor-box" contenteditable="true" data-placeholder="Compose your formatted email message here..."></div>
+            </div>
+
+            <!-- Clickable Keywords -->
+            <div class="sbe-kw-wrap">
+              <span class="small font-weight-bold text-dark mr-1 align-self-center">Keywords:</span>
+              ${keywordsList.map((kw) => `
+                <button type="button" class="sbe-kw-chip" data-keyword="${escapeHtml(kw.token)}" title="Click to insert ${escapeHtml(kw.token)}">
+                  <code>${escapeHtml(kw.token)}</code> = ${escapeHtml(kw.desc)}
+                </button>
+              `).join('')}
+            </div>
+
+            <div class="sbe-footer">
+              <span class="small text-muted font-weight-bold" id="sbeDeliveryNote">
+                Non-personalized emails use bulk BCC batching when SMTP allows; personalized emails send 1-by-1 cleanly.
+              </span>
+              <button type="button" id="btnSendBulkEmail" class="sbe-btn-send">
+                <i class="fa fa-paper-plane mr-1"></i> Send Bulk Email
+              </button>
             </div>
           </div>
-
-        </div>
+        </section>
       </div>
-    </div>
+    `;
 
-  </div>
-</div>
+    const extraScripts = `
+      <script>
+        (function () {
+          var ALL_USERS = ${safeUsersJson};
+          var statusFilter = 'all';
+          var selectedIds = new Set();
+          var attachedFile = null;
 
-<script id="usersData" type="application/json">
-${safeUsersJson}
-</script>
+          var alertEl = document.getElementById('sbeAlert');
+          var userListEl = document.getElementById('sbeUserList');
+          var chipsEl = document.getElementById('sbeSelectedChips');
+          var badgeEl = document.getElementById('sbeTargetBadge');
+          var searchInp = document.getElementById('sbeUserSearch');
+          var subjectInp = document.getElementById('sbeSubject');
+          var editorEl = document.getElementById('sbeEditor');
+          var sendBtn = document.getElementById('btnSendBulkEmail');
 
-<script src="/assets/js/jquery-3.5.1.min.js"></script>
-<script src="/assets/plugins/bootstrap/js/bootstrap.bundle.min.js"></script>
-<script>
-(function() {
-  let allUsers = [];
-  try {
-    const rawEl = document.getElementById('usersData');
-    if (rawEl) allUsers = JSON.parse(rawEl.textContent);
-  } catch (e) {
-    console.error('Failed to parse users data:', e);
-  }
+          function esc(v) {
+            return String(v == null ? '' : v)
+              .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+              .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+          }
 
-  let selectedUserIds = new Set();
-  const subjectInput = document.getElementById('emailSubject');
-  const messageTextarea = document.getElementById('emailMessage');
-  const msgStats = document.getElementById('msgStats');
-  const targetCountEl = document.getElementById('targetCount');
-  const instantNoticeContainer = document.getElementById('instantNoticeContainer');
+          function showAlert(ok, msg) {
+            if (!alertEl) return;
+            alertEl.textContent = msg;
+            alertEl.className = 'sbe-alert show ' + (ok ? 'ok' : 'err');
+          }
 
-  // Track last active input for keyword insertion
-  let lastActiveField = messageTextarea;
-  subjectInput.addEventListener('focus', () => { lastActiveField = subjectInput; });
-  messageTextarea.addEventListener('focus', () => { lastActiveField = messageTextarea; });
+          function getFilteredUsers() {
+            var q = String(searchInp.value || '').trim().toLowerCase();
+            return ALL_USERS.filter(function (u) {
+              if (statusFilter !== 'all' && u.status !== statusFilter) return false;
+              if (q) {
+                var hay = (u.firmName + ' ' + u.name + ' ' + u.username + ' ' + u.email).toLowerCase();
+                if (hay.indexOf(q) === -1) return false;
+              }
+              return true;
+            });
+          }
 
-  // Switch Recipient Mode (Specific vs All)
-  const modeSpecific = document.getElementById('modeSpecific');
-  const modeAll = document.getElementById('modeAll');
-  const subFilterAllContainer = document.getElementById('subFilterAllContainer');
-  const specificUserContainer = document.getElementById('specificUserContainer');
+          function updateCountBadge() {
+            badgeEl.textContent = selectedIds.size + ' Selected';
+          }
 
-  function updateRecipientMode() {
-    if (modeSpecific.checked) {
-      subFilterAllContainer.style.display = 'none';
-      specificUserContainer.style.display = 'block';
-    } else {
-      subFilterAllContainer.style.display = 'block';
-      specificUserContainer.style.display = 'none';
-    }
-    recalculateTargetCount();
-  }
+          function renderChips() {
+            chipsEl.innerHTML = '';
+            ALL_USERS.forEach(function (u) {
+              if (!selectedIds.has(u.id)) return;
+              var span = document.createElement('span');
+              span.className = 'sbe-chip';
+              span.innerHTML = esc(u.firmName) + ' <button type="button" data-rm="' + esc(u.id) + '">&times;</button>';
+              chipsEl.appendChild(span);
+            });
+            chipsEl.querySelectorAll('[data-rm]').forEach(function (b) {
+              b.addEventListener('click', function () {
+                selectedIds.delete(b.getAttribute('data-rm'));
+                renderUserList();
+                renderChips();
+                updateCountBadge();
+              });
+            });
+          }
 
-  modeSpecific.addEventListener('change', updateRecipientMode);
-  modeAll.addEventListener('change', updateRecipientMode);
+          function renderUserList() {
+            var list = getFilteredUsers();
+            if (list.length === 0) {
+              userListEl.innerHTML = '<div class="text-center py-3 small text-muted">No users match this filter.</div>';
+              return;
+            }
+            userListEl.innerHTML = list.map(function (u) {
+              var checked = selectedIds.has(u.id) ? ' checked' : '';
+              var badge = u.status === 'active'
+                ? '<span class="badge badge-success py-0 px-1">Active</span>'
+                : '<span class="badge badge-secondary py-0 px-1">Inactive</span>';
+              var emailNote = u.hasEmail ? esc(u.email) : '<span class="text-danger">No Email</span>';
+              return '<div class="sbe-user-item">' +
+                '<label><input type="checkbox" class="sbe-uchk" value="' + esc(u.id) + '"' + checked + '>' +
+                '<div class="text-truncate"><strong>' + esc(u.firmName) + '</strong> <small class="text-muted">(' + esc(u.username) + ')</small>' +
+                '<div class="small text-muted">' + emailNote + '</div></div></label>' +
+                badge + '</div>';
+            }).join('');
 
-  // Sub-filter for All Users
-  document.querySelectorAll('input[name="userStatusFilter"]').forEach(radio => {
-    radio.addEventListener('change', recalculateTargetCount);
-  });
+            userListEl.querySelectorAll('.sbe-uchk').forEach(function (chk) {
+              chk.addEventListener('change', function () {
+                if (chk.checked) selectedIds.add(chk.value);
+                else selectedIds.delete(chk.value);
+                renderChips();
+                updateCountBadge();
+              });
+            });
+          }
 
-  // Calculate targeted users count
-  function getTargetUsers() {
-    if (modeSpecific.checked) {
-      return allUsers.filter(u => selectedUserIds.has(u.id));
-    } else {
-      const statusFilter = document.querySelector('input[name="userStatusFilter"]:checked')?.value || 'all';
-      if (statusFilter === 'active') {
-        return allUsers.filter(u => u.status === 'active');
-      } else if (statusFilter === 'inactive') {
-        return allUsers.filter(u => u.status !== 'active');
-      }
-      return allUsers;
-    }
-  }
+          document.querySelectorAll('[data-status-filter]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+              document.querySelectorAll('[data-status-filter]').forEach(function (b) { b.classList.remove('active'); });
+              btn.classList.add('active');
+              statusFilter = btn.getAttribute('data-status-filter') || 'all';
+              renderUserList();
+            });
+          });
 
-  function recalculateTargetCount() {
-    const targets = getTargetUsers();
-    targetCountEl.textContent = targets.length;
-  }
+          searchInp.addEventListener('input', renderUserList);
 
-  // Render Checkbox List for Specific Users
-  const userCheckboxList = document.getElementById('userCheckboxList');
-  const userSearchInput = document.getElementById('userSearchInput');
+          document.getElementById('btnSbeSelectAll').addEventListener('click', function () {
+            getFilteredUsers().forEach(function (u) {
+              if (u.hasEmail) selectedIds.add(u.id);
+            });
+            renderUserList();
+            renderChips();
+            updateCountBadge();
+          });
 
-  function renderUserCheckboxes(filterText = '') {
-    const q = filterText.trim().toLowerCase();
-    const filtered = allUsers.filter(u => {
-      if (!q) return true;
-      return u.name.toLowerCase().includes(q) ||
-             u.username.toLowerCase().includes(q) ||
-             u.email.includes(q);
-    });
+          document.getElementById('btnSbeClearAll').addEventListener('click', function () {
+            selectedIds.clear();
+            renderUserList();
+            renderChips();
+            updateCountBadge();
+          });
 
-    if (filtered.length === 0) {
-      userCheckboxList.innerHTML = '<div class="text-muted small p-2 text-center">No users match your search.</div>';
-      return;
-    }
+          // Rich text toolbar bindings
+          document.querySelectorAll('[data-cmd]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+              editorEl.focus();
+              document.execCommand(btn.getAttribute('data-cmd'), false, null);
+            });
+          });
+          document.getElementById('tbFontName').addEventListener('change', function (e) {
+            editorEl.focus();
+            document.execCommand('fontName', false, e.target.value);
+          });
+          document.getElementById('tbFontSize').addEventListener('change', function (e) {
+            editorEl.focus();
+            document.execCommand('fontSize', false, e.target.value);
+          });
+          document.getElementById('tbForeColor').addEventListener('input', function (e) {
+            editorEl.focus();
+            document.execCommand('foreColor', false, e.target.value);
+          });
+          document.getElementById('tbHiliteColor').addEventListener('input', function (e) {
+            editorEl.focus();
+            document.execCommand('hiliteColor', false, e.target.value);
+          });
+          document.getElementById('btnTbLink').addEventListener('click', function () {
+            var url = window.prompt('Enter hyperlink URL (https://...)');
+            if (!url) return;
+            editorEl.focus();
+            document.execCommand('createLink', false, url);
+          });
 
-    userCheckboxList.innerHTML = filtered.map(u => {
-      const checked = selectedUserIds.has(u.id) ? 'checked' : '';
-      const emailBadge = u.hasEmail 
-        ? '<span class="badge badge-primary ml-1" style="font-size:10px;">' + escapeHtml(u.email) + '</span>'
-        : '<span class="badge badge-warning text-dark ml-1" style="font-size:10px;">No Email</span>';
-      return '<div class="custom-control custom-checkbox py-1 border-bottom">' +
-        '<input type="checkbox" class="custom-control-input chk-user" id="chk_' + u.id + '" data-id="' + u.id + '" ' + checked + '>' +
-        '<label class="custom-control-label d-flex align-items-center justify-content-between" for="chk_' + u.id + '" style="cursor:pointer; font-size:13px;">' +
-          '<span><b>' + escapeHtml(u.name) + '</b> <span class="text-muted">(@' + escapeHtml(u.username) + ')</span></span>' +
-          emailBadge +
-        '</label>' +
-      '</div>';
-    }).join('');
+          // Clickable keyword insertion
+          document.querySelectorAll('.sbe-kw-chip').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+              var kw = btn.getAttribute('data-keyword');
+              editorEl.focus();
+              document.execCommand('insertText', false, kw);
+            });
+          });
 
-    userCheckboxList.querySelectorAll('.chk-user').forEach(chk => {
-      chk.addEventListener('change', () => {
-        const uid = chk.getAttribute('data-id');
-        if (chk.checked) selectedUserIds.add(uid);
-        else selectedUserIds.delete(uid);
-        renderSelectedChips();
-        recalculateTargetCount();
-      });
-    });
-  }
+          // Attachment file reader
+          document.getElementById('sbeAttachment').addEventListener('change', function (e) {
+            var f = e.target.files && e.target.files[0];
+            if (!f) { attachedFile = null; document.getElementById('sbeAttachName').textContent = ''; return; }
+            if (f.size > 2 * 1024 * 1024) {
+              showAlert(false, 'Attachment must be under 2 MB.');
+              e.target.value = '';
+              attachedFile = null;
+              return;
+            }
+            var r = new FileReader();
+            r.onload = function () {
+              attachedFile = {
+                filename: f.name,
+                contentType: f.type || 'application/octet-stream',
+                base64: String(r.result || '').split(',')[1] || '',
+              };
+              document.getElementById('sbeAttachName').textContent = f.name;
+            };
+            r.readAsDataURL(f);
+          });
 
-  userSearchInput.addEventListener('input', () => {
-    renderUserCheckboxes(userSearchInput.value);
-  });
+          sendBtn.addEventListener('click', async function () {
+            if (alertEl) alertEl.className = 'sbe-alert';
+            var subject = subjectInp.value.trim();
+            var htmlBody = editorEl.innerHTML.trim();
+            var textBody = (editorEl.innerText || editorEl.textContent || '').trim();
 
-  document.getElementById('btnSelectAllFiltered').addEventListener('click', () => {
-    const q = userSearchInput.value.trim().toLowerCase();
-    allUsers.forEach(u => {
-      if (!q || u.name.toLowerCase().includes(q) || u.username.toLowerCase().includes(q) || u.email.includes(q)) {
-        selectedUserIds.add(u.id);
-      }
-    });
-    renderUserCheckboxes(userSearchInput.value);
-    renderSelectedChips();
-    recalculateTargetCount();
-  });
+            if (selectedIds.size === 0) {
+              return showAlert(false, 'Please choose at least one user from the user list.');
+            }
+            if (!subject) return showAlert(false, 'Please enter an email subject.');
+            if (!textBody) return showAlert(false, 'Please type an email message.');
 
-  document.getElementById('btnClearSelected').addEventListener('click', () => {
-    selectedUserIds.clear();
-    renderUserCheckboxes(userSearchInput.value);
-    renderSelectedChips();
-    recalculateTargetCount();
-  });
+            sendBtn.disabled = true;
+            sendBtn.innerHTML = '<i class="fa fa-spinner fa-spin mr-1"></i> Sending...';
 
-  function renderSelectedChips() {
-    const chipsList = document.getElementById('chipsList');
-    if (selectedUserIds.size === 0) {
-      chipsList.innerHTML = '<span class="text-muted small">None selected</span>';
-      return;
-    }
-    const chips = [];
-    selectedUserIds.forEach(uid => {
-      const u = allUsers.find(x => x.id === uid);
-      if (u) {
-        chips.push('<span class="user-chip">' + escapeHtml(u.name) +
-          '<span class="btn-remove" data-id="' + u.id + '">&times;</span></span>');
-      }
-    });
-    chipsList.innerHTML = chips.join('');
+            try {
+              var res = await fetch('/api/admin/bulk-email/send', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({
+                  targetType: 'specific',
+                  userStatus: statusFilter,
+                  userIds: Array.from(selectedIds),
+                  subject: subject,
+                  message: textBody,
+                  html: htmlBody,
+                  attachment: attachedFile,
+                }),
+              });
+              var data = await res.json();
+              if (!res.ok || !data.ok) throw new Error(data.error || 'Failed to dispatch emails.');
+              showAlert(true, data.message || ('Email dispatch initiated for ' + selectedIds.size + ' user(s). Check Message Logs for status.'));
+            } catch (err) {
+              showAlert(false, err.message);
+            } finally {
+              sendBtn.disabled = false;
+              sendBtn.innerHTML = '<i class="fa fa-paper-plane mr-1"></i> Send Bulk Email';
+            }
+          });
 
-    chipsList.querySelectorAll('.btn-remove').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const uid = btn.getAttribute('data-id');
-        selectedUserIds.delete(uid);
-        renderUserCheckboxes(userSearchInput.value);
-        renderSelectedChips();
-        recalculateTargetCount();
-      });
-    });
-  }
+          renderUserList();
+          updateCountBadge();
+        })();
+      </script>
+    `;
 
-  // Insert Keyword at cursor position into active field
-  function insertKeyword(keyword) {
-    const targetEl = lastActiveField || messageTextarea;
-    if (!targetEl) return;
-    const start = targetEl.selectionStart || targetEl.value.length;
-    const end = targetEl.selectionEnd || targetEl.value.length;
-    const val = targetEl.value;
-    targetEl.value = val.substring(0, start) + keyword + val.substring(end);
-    targetEl.focus();
-    targetEl.selectionStart = targetEl.selectionEnd = start + keyword.length;
-    updateMsgStats();
-  }
-
-  document.querySelectorAll('.btn-insert-keyword, #btnInsertName').forEach(btn => {
-    btn.addEventListener('click', (e) => {
-      e.preventDefault();
-      insertKeyword('[NAME]');
-    });
-  });
-
-  // Character and Word Counter
-  function updateMsgStats() {
-    const text = messageTextarea.value || '';
-    const chars = text.length;
-    const words = text.trim() ? text.trim().split(/\\s+/).length : 0;
-    msgStats.textContent = chars + ' characters | ' + words + ' words';
-  }
-  messageTextarea.addEventListener('input', updateMsgStats);
-
-  // Send Bulk Email action - Non-blocking, instant free
-  const btnSendEmail = document.getElementById('btnSendEmail');
-  const sendingNotice = document.getElementById('sendingNotice');
-
-  btnSendEmail.addEventListener('click', async () => {
-    const subject = subjectInput.value.trim();
-    const message = messageTextarea.value.trim();
-
-    if (!subject) {
-      alert('Please enter an email subject before sending.');
-      subjectInput.focus();
-      return;
-    }
-
-    if (!message) {
-      alert('Please enter your email message before sending.');
-      messageTextarea.focus();
-      return;
-    }
-
-    const targetUsers = getTargetUsers();
-    if (targetUsers.length === 0) {
-      alert('No recipients selected. Please select at least one user.');
-      return;
-    }
-
-    // Disable button briefly while initiating request
-    btnSendEmail.disabled = true;
-    sendingNotice.style.display = 'inline-block';
-
-    const payload = {
-      targetType: modeSpecific.checked ? 'specific' : 'all',
-      userStatus: document.querySelector('input[name="userStatusFilter"]:checked')?.value || 'all',
-      userIds: modeSpecific.checked ? Array.from(selectedUserIds) : [],
-      subject: subject,
-      message: message,
-    };
-
-    try {
-      const res = await fetch('/api/admin/bulk-email/send', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify(payload)
-      });
-      const data = await res.json();
-
-      if (!res.ok) {
-        throw new Error(data.error || 'Failed to dispatch bulk email.');
-      }
-
-      // Show immediate success message on page without any blocking alert popup
-      instantNoticeContainer.style.display = 'block';
-      instantNoticeContainer.innerHTML = 
-        '<div class="alert alert-success alert-dismissible fade show p-3 shadow-sm mb-4" role="alert">' +
-          '<div class="d-flex align-items-center justify-content-between">' +
-            '<div>' +
-              '<h6 class="font-weight-bold mb-1"><i class="fa fa-circle-check mr-2"></i>ईमेल सफलतापूर्वक भेज दिया गया है!</h6>' +
-              '<p class="mb-0 small text-muted">ईमेल संदेश बैकग्राउंड में भेजा जा रहा है। इसका विवरण आप <a href="/admin/reports/user-send-msg-log" class="font-weight-bold text-primary">User Send Msg Log</a> में देख सकते हैं।</p>' +
-            '</div>' +
-            '<button type="button" class="close" data-dismiss="alert" aria-label="Close">' +
-              '<span aria-hidden="true">&times;</span>' +
-            '</button>' +
-          '</div>' +
-        '</div>';
-
-      // Clear subject and message box, free up system immediately
-      subjectInput.value = '';
-      messageTextarea.value = '';
-      updateMsgStats();
-    } catch (err) {
-      instantNoticeContainer.style.display = 'block';
-      instantNoticeContainer.innerHTML = 
-        '<div class="alert alert-danger alert-dismissible fade show p-3 shadow-sm mb-4" role="alert">' +
-          '<i class="fa fa-triangle-exclamation mr-2"></i><b>Error:</b> ' + escapeHtml(err.message) +
-          '<button type="button" class="close" data-dismiss="alert" aria-label="Close">' +
-            '<span aria-hidden="true">&times;</span>' +
-          '</button>' +
-        '</div>';
-    } finally {
-      // Instantly free up system and button
-      btnSendEmail.disabled = false;
-      sendingNotice.style.display = 'none';
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  });
-
-  // Initial renders
-  renderUserCheckboxes();
-  renderSelectedChips();
-  recalculateTargetCount();
-  updateMsgStats();
-
-  function escapeHtml(str) {
-    if (!str) return '';
-    return String(str)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#039;');
-  }
-})();
-</script>
-</body>
-</html>`;
-
-    const fullHtml = useFullWidthContainers(html);
-    const framedHtml = await addPanelChrome(fullHtml, {
-      role: 'admin',
-      userId: admin.id,
-      db,
-      currentPath: '/admin/settings/send-bulk-email',
+    const html = renderAdminShellPage({
+      title: 'Send Bulk Email - Admin Panel',
+      activePath: '/admin/extra/send-bulk-email',
+      adminName: admin?.name || admin?.username || 'Admin',
+      extraCss,
+      bodyHtml,
+      extraScripts,
     });
 
     response.writeHead(200, {
@@ -652,9 +526,8 @@ ${safeUsersJson}
       'x-content-type-options': 'nosniff',
       'x-frame-options': 'DENY',
       'referrer-policy': 'no-referrer',
-      'content-security-policy': "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; img-src 'self' data:; font-src 'self' data: https://cdnjs.cloudflare.com; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none';",
     });
-    response.end(framedHtml);
+    response.end(html);
   }
 
   return { sendAdminSendBulkEmailPage };

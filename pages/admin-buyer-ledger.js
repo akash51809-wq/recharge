@@ -91,9 +91,8 @@ module.exports = function createAdminBuyerLedgerPage({
       console.warn('[Buyer Ledger] Error fetching opening balance:', e.message);
     }
 
-    // 3. KPI: Purchase, Redeem, Used Balance, Period Credits & Debits
+    // 3. KPI: Purchase, Used Balance, Period Credits & Debits
     let purchaseBalanceMinor = 0n;
-    let redeemBalanceMinor = 0n;
     let totalUsedBalanceMinor = 0n;
     let periodCreditsMinor = 0n;
     let periodDebitsMinor = 0n;
@@ -102,7 +101,6 @@ module.exports = function createAdminBuyerLedgerPage({
       const kpiSql = `
         SELECT
           COALESCE(SUM(w.amount_minor) FILTER (WHERE w.entry_type = 'debit' AND (w.reference_type ILIKE '%recharge%' OR w.description ILIKE '%recharge%')), 0) AS purchase_debit,
-          COALESCE(SUM(w.amount_minor) FILTER (WHERE w.entry_type = 'debit' AND (w.reference_type ILIKE '%payout%' OR w.reference_type ILIKE '%redeem%' OR w.description ILIKE '%payout%')), 0) AS redeem_debit,
           COALESCE(SUM(w.amount_minor) FILTER (WHERE w.entry_type = 'debit'), 0) AS total_used,
           COALESCE(SUM(w.amount_minor) FILTER (WHERE w.entry_type <> 'debit'), 0) AS total_credits
         FROM wallet_entries w
@@ -113,7 +111,6 @@ module.exports = function createAdminBuyerLedgerPage({
       const kpiRes = await db.query(kpiSql, userParams);
       const kRow = kpiRes.rows[0] || {};
       purchaseBalanceMinor = BigInt(kRow.purchase_debit || 0);
-      redeemBalanceMinor = BigInt(kRow.redeem_debit || 0);
       totalUsedBalanceMinor = BigInt(kRow.total_used || 0);
       periodDebitsMinor = BigInt(kRow.total_used || 0);
       periodCreditsMinor = BigInt(kRow.total_credits || 0);
@@ -139,8 +136,6 @@ module.exports = function createAdminBuyerLedgerPage({
       whereConditions.push(`(w.reference_type ILIKE '%fund%' OR w.reference_type ILIKE '%topup%' OR w.description ILIKE '%topup%')`);
     } else if (typeFilter === 'margin') {
       whereConditions.push(`(w.reference_type ILIKE '%margin%' OR w.description ILIKE '%margin%')`);
-    } else if (typeFilter === 'payout') {
-      whereConditions.push(`(w.reference_type ILIKE '%payout%' OR w.reference_type ILIKE '%redeem%')`);
     } else if (typeFilter === 'refund') {
       whereConditions.push(`(w.reference_type ILIKE '%refund%' OR w.entry_type = 'refund')`);
     } else if (typeFilter === 'adjustment') {
@@ -201,7 +196,7 @@ module.exports = function createAdminBuyerLedgerPage({
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Buyer Ledger - Exchange Admin</title>
+  <title>Buyer Ledger - Admin Panel</title>
   <link rel="stylesheet" href="/assets/plugins/bootstrap/css/bootstrap.css">
   <link rel="stylesheet" href="/assets/css/style.css">
   <link rel="stylesheet" href="/assets/css/dark.css">
@@ -295,7 +290,6 @@ module.exports = function createAdminBuyerLedgerPage({
                 <option value="recharge" ${typeFilter === 'recharge' ? 'selected' : ''}>Buy Recharge</option>
                 <option value="topup" ${typeFilter === 'topup' ? 'selected' : ''}>Topup Deposit</option>
                 <option value="margin" ${typeFilter === 'margin' ? 'selected' : ''}>Buyer Margin</option>
-                <option value="payout" ${typeFilter === 'payout' ? 'selected' : ''}>Payout / Redeem</option>
                 <option value="refund" ${typeFilter === 'refund' ? 'selected' : ''}>Refund</option>
                 <option value="adjustment" ${typeFilter === 'adjustment' ? 'selected' : ''}>Admin Adjustment</option>
               </select>
@@ -320,10 +314,10 @@ module.exports = function createAdminBuyerLedgerPage({
           </form>
         </div>
 
-        <!-- Top 5 Summary Cards -->
+        <!-- Top 4 Summary Cards -->
         <div class="row row-deck mb-4">
           <!-- 1. Opening Balance -->
-          <div class="col-xl-2 col-lg-4 col-md-6 mb-3">
+          <div class="col-xl-3 col-lg-4 col-md-6 mb-3">
             <div class="ledger-kpi-card">
               <div class="kpi-icon-box bg-primary-transparent text-primary">
                 <i class="fa fa-university"></i>
@@ -336,7 +330,7 @@ module.exports = function createAdminBuyerLedgerPage({
           </div>
 
           <!-- 2. Purchase -->
-          <div class="col-xl-2 col-lg-4 col-md-6 mb-3">
+          <div class="col-xl-3 col-lg-4 col-md-6 mb-3">
             <div class="ledger-kpi-card">
               <div class="kpi-icon-box bg-info-transparent text-info">
                 <i class="fa fa-shopping-cart"></i>
@@ -348,20 +342,7 @@ module.exports = function createAdminBuyerLedgerPage({
             </div>
           </div>
 
-          <!-- 3. Redeem -->
-          <div class="col-xl-2 col-lg-4 col-md-6 mb-3">
-            <div class="ledger-kpi-card">
-              <div class="kpi-icon-box bg-warning-transparent text-warning">
-                <i class="fa fa-money"></i>
-              </div>
-              <div>
-                <small class="text-muted font-weight-bold d-block text-uppercase">Redeem (Payout)</small>
-                <h4 class="font-weight-bold text-warning mb-0 font-monospace">₹${formatRupeesFromMinor(redeemBalanceMinor)}</h4>
-              </div>
-            </div>
-          </div>
-
-          <!-- 4. Used Balance -->
+          <!-- 3. Used Balance -->
           <div class="col-xl-3 col-lg-6 col-md-6 mb-3">
             <div class="ledger-kpi-card">
               <div class="kpi-icon-box bg-danger-transparent text-danger">
@@ -370,7 +351,7 @@ module.exports = function createAdminBuyerLedgerPage({
               <div>
                 <small class="text-muted font-weight-bold d-block text-uppercase">Total Used Balance</small>
                 <h4 class="font-weight-bold text-danger mb-0 font-monospace">₹${formatRupeesFromMinor(totalUsedBalanceMinor)}</h4>
-                <small class="text-muted">Net debits (purchases + payouts)</small>
+                <small class="text-muted">Net debits (purchases)</small>
               </div>
             </div>
           </div>

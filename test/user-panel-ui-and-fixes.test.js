@@ -9,7 +9,6 @@ const { getUserPanelMenu, renderUserNavigation, USER_PANEL_PAGES } = require('..
 const { addPanelChrome } = require('../lib/panel-chrome');
 
 const createUserWalletTopupPage = require('../pages/user-wallet-topup');
-const createUserFundRedeemPage = require('../pages/user-fund-redeem');
 const createUserKycPage = require('../pages/user-kyc');
 const createUserIpLogPage = require('../pages/user-ip-log');
 const createUserInvoicePages = require('../pages/user-invoice');
@@ -18,25 +17,16 @@ const createUserPlaceholderPages = require('../pages/user-placeholder');
 const noopDb = {
   async query(sql) {
     if (/website_settings/i.test(sql)) {
-      return { rows: [{ wallet_mode: 'single', website_name: 'Exchange' }], rowCount: 1 };
-    }
-    if (/user_bank_accounts/i.test(sql)) {
-      return {
-        rows: [{
-          id: 'bank-1', bank_name: 'SBI', account_holder_name: 'Demo',
-          account_number: '1234567890', ifsc_code: 'SBIN0001234', status: 'approved',
-        }],
-        rowCount: 1,
-      };
+      return { rows: [{ website_name: 'Exchange' }], rowCount: 1 };
     }
     if (/FROM user_kyc/i.test(sql)) {
       return { rows: [{ status: 'approved' }], rowCount: 1 };
     }
-    if (/FROM buyer_gst_invoices|FROM seller_gst_invoices/i.test(sql)) {
+    if (/FROM buyer_gst_invoices/i.test(sql)) {
       return { rows: [], rowCount: 0 };
     }
     if (/wallets/i.test(sql)) {
-      return { rows: [{ balance_minor: '500000', buyer_balance_minor: '250000', seller_balance_minor: '250000' }], rowCount: 1 };
+      return { rows: [{ balance_minor: '500000' }], rowCount: 1 };
     }
     return { rows: [], rowCount: 0 };
   },
@@ -86,25 +76,6 @@ test('User Wallet Topup Page - Payment modes, Rupees in words, Right button, No 
   assert.match(html, /horizontal-mainwrapper container-fluid/i);
 });
 
-test('User Fund Redeem Page - Displays live Rupees in Words for payout amount', async () => {
-  const { sendUserFundRedeemPage } = createUserFundRedeemPage({
-    db: noopDb,
-    formatMinorUnits: (m) => (Number(m || 0) / 100).toFixed(2),
-    getGeneralSettings: async () => ({}),
-  });
-
-  let html = '';
-  await sendUserFundRedeemPage({ id: 'u-1', name: 'Test User', username: '9999999999', role: 'user' }, {
-    writeHead() {},
-    end(c) { html = String(c); },
-  }, new URLSearchParams(''));
-
-  assert.match(html, /id="payout-amount-words"/i);
-  assert.match(html, /bindAmountWordsDisplay\('payoutAmount', 'payout-amount-words'\)/i);
-  assert.match(html, /__updateWordsDisplay/i);
-  assert.match(html, /horizontal-mainwrapper container-fluid/i);
-});
-
 test('User KYC, IP Log, and Invoice Pages - All include top Horizontal Navigation Bar without disturbance', async () => {
   const user = { id: 'u-1', name: 'Test User', username: '9999999999', role: 'user' };
 
@@ -125,9 +96,9 @@ test('User KYC, IP Log, and Invoice Pages - All include top Horizontal Navigatio
   assert.doesNotMatch(ipLogHtml, /sidebar-mini/i, 'IP Log must not use sidebar-mini body class');
   assert.doesNotMatch(ipLogHtml, /class="app-content/i, 'IP Log must not use app-content margin class');
 
-  // 3. Invoice Pages (Buyer GST, Seller GST, Buyer Commission)
+  // 3. Invoice Pages (Buyer GST, Buyer Commission)
   const { sendUserInvoicePage } = createUserInvoicePages({ db: noopDb, formatMinorUnits: () => '0.00' });
-  for (const invType of ['buyer-gst', 'seller-gst', 'buyer-commission']) {
+  for (const invType of ['buyer-gst', 'buyer-commission']) {
     let invHtml = '';
     await sendUserInvoicePage(user, invType, { writeHead() {}, end(c) { invHtml = String(c); } }, new URLSearchParams(''));
     assert.match(invHtml, /<nav class="horizontalMenu clearfix">/i, `${invType} invoice must include horizontalMenu`);
@@ -148,23 +119,39 @@ test('User Navigation removes Alerts Setting and addPanelChrome injects nav fall
   assert.match(chromeInjected, /<nav class="horizontalMenu clearfix">/i, 'addPanelChrome must auto-inject nav menu if missing');
 });
 
-test('User /setting/error-list Page - Renders formatted API error code directory', async () => {
+test('User & Admin Placeholder Pages - Render all new menu routes cleanly without Exchange branding', async () => {
   const { sendUserPanelPage } = createUserPlaceholderPages({ db: noopDb });
-  const pageDef = USER_PANEL_PAGES.get('/setting/error-list');
-  assert.ok(pageDef, '/setting/error-list route must exist in USER_PANEL_PAGES');
+  const createAdminPlaceholderPages = require('../pages/admin-placeholder');
+  const { ADMIN_PANEL_PAGES } = require('../config/admin-panel-menu');
+  const { sendAdminPlaceholderPage } = createAdminPlaceholderPages({ db: noopDb });
 
-  let errHtml = '';
-  await sendUserPanelPage(
-    { id: 'u-1', name: 'Test User', username: '9999999999', role: 'user' },
-    pageDef,
-    { writeHead() {}, end(c) { errHtml = String(c); } }
-  );
-
-  assert.match(errHtml, /API Response &amp; Error Code List/i);
-  for (const code of ['145', '106', '107', '109', '110', '128', '142', '160', '242', '270', 'ERR_CALL', 'ERR_SERVER']) {
-    assert.ok(errHtml.includes(`>${code}<`), `Error list must include code ${code}`);
+  for (const routePath of ['/dashboard', '/reports/recharge-report', '/accounts/ledger', '/accounts/list-payment-request', '/khata', '/extra/api-configurations']) {
+    const pageDef = USER_PANEL_PAGES.get(routePath);
+    assert.ok(pageDef, `${routePath} route must exist in USER_PANEL_PAGES`);
+    let pageHtml = '';
+    await sendUserPanelPage(
+      { id: 'u-1', name: 'Test User', username: '9999999999', role: 'user' },
+      pageDef,
+      { writeHead() {}, end(c) { pageHtml = String(c); } }
+    );
+    assert.ok(pageHtml.includes(pageDef.title), `User page ${routePath} should include title`);
+    assert.ok(!pageHtml.includes('>Exchange<'), `User page ${routePath} must not show Exchange text`);
+    assert.ok(!pageHtml.includes('exchange-brand-img'), `User page ${routePath} must not show Exchange logo`);
   }
-  assert.match(errHtml, /id="errSearchInput"/i, 'Error list must include interactive search box');
+
+  for (const routePath of ['/admin/', '/admin/routings/general', '/admin/credit', '/admin/apis/plan-api', '/admin/settings/general']) {
+    const adminDef = ADMIN_PANEL_PAGES.get(routePath);
+    assert.ok(adminDef, `${routePath} route must exist in ADMIN_PANEL_PAGES`);
+    let adminHtml = '';
+    await sendAdminPlaceholderPage(
+      { id: 'a-1', name: 'Admin', username: 'admin', role: 'admin' },
+      adminDef,
+      { writeHead() {}, end(c) { adminHtml = String(c); } }
+    );
+    assert.ok(adminHtml.includes(adminDef.title), `Admin page ${routePath} should include title`);
+    assert.ok(!adminHtml.includes('>Exchange<'), `Admin page ${routePath} must not show Exchange text`);
+    assert.ok(!adminHtml.includes('exchange-brand-img'), `Admin page ${routePath} must not show Exchange logo`);
+  }
 });
 
 test('GeoIP Location Resolution - Never leaks stale profile city on public IPs and handles local/edge headers', async () => {
@@ -183,4 +170,69 @@ test('GeoIP Location Resolution - Never leaks stale profile city on public IPs a
     'cf-ipcountry': 'IN',
   });
   assert.equal(headerLoc, 'Prayagraj, Uttar Pradesh, India');
+});
+
+test('Admin WhatsApp Settings Page - Renders Baileys Auto-QR & Connected Profile DP Stages cleanly', async () => {
+  const createAdminWhatsappSettingsPage = require('../pages/admin-whatsapp-settings');
+  const baileysWhatsappService = require('../lib/baileys-whatsapp-service');
+  const origGetStatus = baileysWhatsappService.getStatus.bind(baileysWhatsappService);
+  const origConnect = baileysWhatsappService.connect.bind(baileysWhatsappService);
+
+  try {
+    let connectCalled = false;
+    baileysWhatsappService.getStatus = () => ({
+      status: 'disconnected',
+      isConnected: false,
+      qrCodeDataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+      connectedNumber: null,
+      connectedName: null,
+      profilePicUrl: null,
+      connectedAt: null,
+      lastError: null,
+    });
+    baileysWhatsappService.connect = async () => {
+      connectCalled = true;
+      return baileysWhatsappService.getStatus();
+    };
+
+    const { sendAdminWhatsappSettingsPage } = createAdminWhatsappSettingsPage({
+      db: { query: async () => ({ rows: [{ is_enabled: true }] }) },
+    });
+
+    let qrHtml = '';
+    await sendAdminWhatsappSettingsPage(
+      { id: 'adm-1', username: 'admin', role: 'admin' },
+      { writeHead: () => {}, end: (c) => { qrHtml = String(c); } },
+    );
+
+    assert.ok(connectCalled, 'Automatically initiates QR generation if disconnected when page opens');
+    assert.ok(qrHtml.includes('id="dashSidebar"'), 'Uses Dashboard left sidebar');
+    assert.ok(qrHtml.includes('id="waQrSection"') && qrHtml.includes('id="waQrImg"'), 'Renders QR section on initial load');
+    assert.ok(qrHtml.includes('/api/admin/baileys/status') && qrHtml.includes('/api/admin/baileys/connect'), 'Wires Baileys status and connect APIs');
+
+    // Connected state renders DP and hides QR
+    baileysWhatsappService.getStatus = () => ({
+      status: 'connected',
+      isConnected: true,
+      qrCodeDataUrl: null,
+      connectedNumber: '919933989322',
+      connectedName: 'SNEHASISH',
+      profilePicUrl: 'https://pps.whatsapp.net/v/test-dp.jpg',
+      connectedAt: new Date().toISOString(),
+      lastError: null,
+    });
+
+    let dpHtml = '';
+    await sendAdminWhatsappSettingsPage(
+      { id: 'adm-1', username: 'admin', role: 'admin' },
+      { writeHead: () => {}, end: (c) => { dpHtml = String(c); } },
+    );
+
+    assert.ok(dpHtml.includes('https://pps.whatsapp.net/v/test-dp.jpg'), 'Renders WhatsApp Account Profile DP after connection');
+    assert.ok(dpHtml.includes('+919933989322') && dpHtml.includes('SNEHASISH'), 'Renders linked account name and number');
+    assert.ok(dpHtml.includes('id="waConnectedSection" style="display:block;'), 'Shows Connected DP card when connected');
+  } finally {
+    baileysWhatsappService.getStatus = origGetStatus;
+    baileysWhatsappService.connect = origConnect;
+  }
 });

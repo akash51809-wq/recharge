@@ -60,7 +60,7 @@ module.exports = function createUserBuyerRechargeDisputePage({ db, formatMinorUn
     }
 
     const query = `
-      SELECT r.id, r.user_id, r.seller_user_id, r.mobile_number, r.mobile_ciphertext,
+      SELECT r.id, r.user_id, r.mobile_number, r.mobile_ciphertext,
              r.operator_name, r.circle_name, r.amount_minor, r.margin_minor, r.cost_minor,
              r.status, r.idempotency_key, r.provider_reference, r.with_gst,
              r.dispute_status, r.dispute_reason, r.dispute_resolution_note,
@@ -142,7 +142,7 @@ module.exports = function createUserBuyerRechargeDisputePage({ db, formatMinorUn
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Buyer Recharge Dispute - Exchange</title>
+  <title>Buyer Recharge Dispute - User Panel</title>
   <link rel="stylesheet" href="/assets/plugins/bootstrap/css/bootstrap.css">
   <link rel="stylesheet" href="/assets/css/style.css">
   <link rel="stylesheet" href="/assets/css/dark.css">

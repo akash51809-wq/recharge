@@ -173,7 +173,7 @@ function createMockDb(customQueries = {}) {
   };
 }
 
-test('Feature: Admin Dashboard - Renders 6 Pending metrics, Today Core Highlights, and Operator-wise Breakdown', async () => {
+test('Feature: Admin Dashboard - Renders Pending metrics, Today Core Highlights, and Operator-wise Breakdown', async () => {
   const db = createMockDb();
   const page = createAdminDashboardPage({
     db,
@@ -199,54 +199,32 @@ test('Feature: Admin Dashboard - Renders 6 Pending metrics, Today Core Highlight
   assert.match(capturedHtml, /id="liveClock"/);
   assert.match(capturedHtml, /Refresh/);
 
-  // 2. Pending Row (6 Cards)
-  // Pending Recharge
+  // 2. Pending Row (4 Cards: Recharge, Complain, Payment, KYC)
   assert.match(capturedHtml, /Pending Recharge/i);
   assert.match(capturedHtml, /\/admin\/reports\/pending-recharge/);
   assert.match(capturedHtml, />7</); // count 7
   assert.match(capturedHtml, /1850\.00/); // ₹1,850.00
 
-  // Pending Complain
   assert.match(capturedHtml, /Pending Complain/i);
   assert.match(capturedHtml, /\/admin\/reports\/complaint\?status=pending/);
   assert.match(capturedHtml, />3</); // count 3
   assert.match(capturedHtml, /749\.00/); // ₹749.00
 
-  // Pending Payment
   assert.match(capturedHtml, /Pending Payment/i);
   assert.match(capturedHtml, /\/admin\/payment\/fund-request/);
   assert.match(capturedHtml, />5</); // count 5
   assert.match(capturedHtml, /25000\.00/); // ₹25,000.00
 
-  // Pending Payout
-  assert.match(capturedHtml, /Pending Payout/i);
-  assert.match(capturedHtml, /\/admin\/payment\/payout-requests\?status=pending/);
-  assert.match(capturedHtml, />4</); // count 4
-  assert.match(capturedHtml, /12000\.00/); // ₹12,000.00
-
-  // Pending KYC
   assert.match(capturedHtml, /Pending KYC/i);
   assert.match(capturedHtml, /\/admin\/users\/pending-kyc/);
   assert.match(capturedHtml, />2</); // count 2
 
-  // Pending Bank Approval
-  assert.match(capturedHtml, /Pending Bank Approval/i);
-  assert.match(capturedHtml, /\/admin\/payment\/bank-approval\?status=pending/);
-  assert.match(capturedHtml, />6</); // count 6
+  // Removed Seller/Payout/Bank Approval cards
+  assert.ok(!/Pending Payout/i.test(capturedHtml));
+  assert.ok(!/Pending Bank Approval/i.test(capturedHtml));
+  assert.ok(!/Seller API Integration Requests/i.test(capturedHtml));
 
-  // 7. Pending Seller API Request
-  assert.match(capturedHtml, /Seller API Request/i);
-  assert.match(capturedHtml, /\/admin\/seller-api\/requests/);
-  assert.match(capturedHtml, />3</); // count 3
-  assert.match(capturedHtml, /2 Pending/);
-
-  // Seller API Integration Requests Card Widget
-  assert.match(capturedHtml, /Seller API Integration Requests/i);
-  assert.match(capturedHtml, /Test Seller Partner/);
-  assert.match(capturedHtml, /api\.rechargepartner\.com/);
-
-  // 3. Today Core Metrics
-  // Today Transaction
+  // 3. Today Core Metrics (Transaction + Purchase)
   assert.match(capturedHtml, /Today Transaction/i);
   assert.match(capturedHtml, /150000\.00/);
   assert.match(capturedHtml, /120 Orders/);
@@ -254,20 +232,13 @@ test('Feature: Admin Dashboard - Renders 6 Pending metrics, Today Core Highlight
   assert.match(capturedHtml, /Pending: <b>7<\/b>/);
   assert.match(capturedHtml, /Failed: <b>3<\/b>/);
 
-  // Today Purchase
   assert.match(capturedHtml, /Today Purchase/i);
   assert.match(capturedHtml, /142000\.00/);
   assert.match(capturedHtml, /110 Executed/);
   assert.match(capturedHtml, /Purchase Cost: <b>₹136320\.00<\/b>/);
   assert.match(capturedHtml, /Margin: ₹5680\.00 \(4\.00%\)/);
   assert.match(capturedHtml, /28 Active/);
-
-  // Today Redeem
-  assert.match(capturedHtml, /Today Redeem/i);
-  assert.match(capturedHtml, /50000\.00/);
-  assert.match(capturedHtml, /10 Requests/);
-  assert.match(capturedHtml, /Paid: <b>6<\/b>/);
-  assert.match(capturedHtml, /Pending: <b>4<\/b>/);
+  assert.ok(!/Today Redeem/i.test(capturedHtml));
 
   // 4. Today Operator-Wise Summary Table
   assert.match(capturedHtml, /Today Operator-Wise Summary &amp; Percentage Breakdown/i);
@@ -275,8 +246,6 @@ test('Feature: Admin Dashboard - Renders 6 Pending metrics, Today Core Highlight
   assert.match(capturedHtml, /Airtel Prepaid/);
   assert.match(capturedHtml, /VI Prepaid/);
   assert.match(capturedHtml, /TOTAL SUMMARY:/);
-
-  // Checks for operator percentages and metrics
   assert.match(capturedHtml, /Share \(% Vol\)/);
   assert.match(capturedHtml, /Avg Ticket \(₹\)/);
   assert.match(capturedHtml, /Success \/ Rate/);
@@ -308,8 +277,149 @@ test('Feature: Admin Dashboard - Handles Empty DB Gracefully Without Error', asy
   assert.match(capturedHtml, /Pending Recharge/i);
   assert.match(capturedHtml, /Pending Complain/i);
   assert.match(capturedHtml, /Pending Payment/i);
-  assert.match(capturedHtml, /Pending Payout/i);
   assert.match(capturedHtml, /Pending KYC/i);
-  assert.match(capturedHtml, /Pending Bank Approval/i);
   assert.match(capturedHtml, /No transactions recorded yet for today/i);
+});
+
+test('Feature: Admin Dashboard 3D Layout - Compact Hover Sidebar, No Top Search Bar, 3D Stats & Donut, Segment Tables', async () => {
+  const db = createMockDb({
+    'service_bucket': () => ({
+      rows: [
+        { service_bucket: 'Mobile', ok_cnt: 443, ok_minor: '14275500', wait_cnt: 0, wait_minor: '0', fail_cnt: 44, fail_minor: '2151200', all_cnt: 511, all_minor: '16378700' },
+        { service_bucket: 'DTH', ok_cnt: 5, ok_minor: '250000', wait_cnt: 0, wait_minor: '0', fail_cnt: 0, fail_minor: '0', all_cnt: 5, all_minor: '250000' },
+      ],
+    }),
+    'user_segments': () => ({
+      rows: [
+        { user_segment: 'Distributors', user_count: 3, kyc_approved_count: 3, balance_sum_minor: '5000000' },
+        { user_segment: 'Buyers / Retailers', user_count: 12, kyc_approved_count: 8, balance_sum_minor: '2500000' },
+        { user_segment: 'Admin', user_count: 1, kyc_approved_count: 1, balance_sum_minor: '0' },
+      ],
+    }),
+    'success_stat_minor': () => ({
+      rows: [{
+        success_stat_minor: '14200000',
+        pending_stat_minor: '600000',
+        failed_stat_minor: '200000',
+        total_stat_minor: '15000000',
+        margin_stat_minor: '568000',
+      }],
+    }),
+    'display_name': () => ({
+      rows: [{ id: 'u1', display_name: 'Alpha Buyer', username: 'alpha01', txn_count: 42, vol_minor: '8400000' }],
+    }),
+    'FROM public.website_settings': () => ({
+      rows: [{ website_name: 'Recharge Live' }],
+    }),
+  });
+
+  const page = createAdminDashboardPage({
+    db,
+    formatMinorUnits: (v) => (Number(v) / 100).toFixed(2),
+    sendJson: () => {},
+    httpError: (m, c) => Object.assign(new Error(m), { statusCode: c }),
+  });
+
+  let capturedHtml = '';
+  let capturedHeaders = {};
+  const res = {
+    writeHead(code, headers) {
+      assert.equal(code, 200);
+      capturedHeaders = headers;
+    },
+    end(html) { capturedHtml = html; },
+  };
+
+  await page.sendAdminDashboardPage({ role: 'admin', name: 'Super Admin', username: 'admin' }, res);
+
+  // Strict security headers
+  assert.equal(capturedHeaders['x-content-type-options'], 'nosniff');
+  assert.equal(capturedHeaders['x-frame-options'], 'DENY');
+  assert.match(capturedHeaders['content-security-policy'], /default-src 'self'/);
+
+  // Left compact-to-expand hover sidebar without top search bar
+  assert.match(capturedHtml, /class="dash-sidebar" id="dashSidebar"/);
+  assert.match(capturedHtml, /--sidebar-collapsed-w:\s*78px/);
+  assert.match(capturedHtml, /--sidebar-expanded-w:\s*248px/);
+  assert.match(capturedHtml, /\.dash-sidebar:hover/);
+  assert.ok(!/placeholder="Search"/i.test(capturedHtml), 'Top search bar must NOT exist on dashboard');
+  assert.ok(!/Fintrent/i.test(capturedHtml), 'Demo search filter pill must NOT exist');
+
+  // Top utility controls
+  assert.match(capturedHtml, /Hi! Super Admin/);
+  assert.match(capturedHtml, /id="exchange-global-excel-download"/);
+  assert.match(capturedHtml, /id="logout-button"/);
+
+  // Today's Statistics + Contribution 3D Donut
+  assert.match(capturedHtml, /TODAY'S STATISTICS/);
+  assert.match(capturedHtml, /data-period="daily"/);
+  assert.match(capturedHtml, /data-period="weekly"/);
+  assert.match(capturedHtml, /data-period="live"/);
+  assert.match(capturedHtml, /1,42,755 \(443\)/);
+  assert.match(capturedHtml, /TODAY'S CONTRIBUTION/);
+  assert.match(capturedHtml, /id="contributionDonutSvg"/);
+
+  // Balance, Account & Recharge Statistics + Top Performers (Single Wallet)
+  assert.match(capturedHtml, /Balance Statistics/);
+  assert.ok(!/data-bal-tab="buyer"/i.test(capturedHtml));
+  assert.match(capturedHtml, /Account Statistics/);
+  assert.match(capturedHtml, /Recharge Statistics/);
+  assert.match(capturedHtml, /Top Operators/);
+  assert.match(capturedHtml, /Top Buyers \(Recharge\)/);
+  assert.ok(!/Top API Users \(Recharge\)/i.test(capturedHtml));
+  assert.match(capturedHtml, /Alpha Buyer/);
+});
+
+test('Security & API: Admin Dashboard JSON endpoint enforces admin role and escapes XSS in HTML', async () => {
+  const db = createMockDb({
+    'GROUP BY 1, 2': () => ({
+      rows: [{
+        op_name: '<script>alert(1)</script>Jio',
+        service_type: 'Mobile Recharge',
+        total_count: 1,
+        total_val: '10000',
+        success_count: 1,
+        success_val: '10000',
+        failed_count: 0,
+        pending_count: 0,
+        margin_val: '200',
+      }],
+    }),
+  });
+
+  let jsonStatus = 0;
+  let jsonBody = null;
+  const page = createAdminDashboardPage({
+    db,
+    formatMinorUnits: (v) => (Number(v) / 100).toFixed(2),
+    sendJson: (res, status, payload) => { jsonStatus = status; jsonBody = payload; },
+    httpError: (m, c) => Object.assign(new Error(m), { statusCode: c }),
+  });
+
+  // 1. Rejects non-admin users
+  await assert.rejects(
+    () => page.sendAdminDashboardPage({ role: 'user', username: 'u1' }, { writeHead() {}, end() {} }),
+    (err) => err.statusCode === 403
+  );
+
+  // 2. JSON format works for period=weekly
+  await page.sendAdminDashboardPage(
+    { role: 'admin', username: 'admin' },
+    { writeHead() {}, end() {} },
+    new URLSearchParams('format=json&period=weekly')
+  );
+  assert.equal(jsonStatus, 200);
+  assert.equal(jsonBody.period, 'weekly');
+  assert.ok(Array.isArray(jsonBody.serviceRows));
+  assert.ok(Array.isArray(jsonBody.contributionSlices));
+
+  // 3. Escapes untrusted HTML in rendered page
+  let xssHtml = '';
+  await page.sendAdminDashboardPage(
+    { role: 'admin', name: '<img src=x onerror=alert(1)>', username: 'admin' },
+    { writeHead() {}, end(h) { xssHtml = h; } }
+  );
+  assert.ok(!xssHtml.includes('<script>alert(1)</script>'), 'Must escape script tags in operator name');
+  assert.ok(!xssHtml.includes('<img src=x onerror=alert(1)>'), 'Must escape HTML in admin name');
+  assert.ok(xssHtml.includes('&lt;script&gt;alert(1)&lt;/script&gt;Jio'));
 });

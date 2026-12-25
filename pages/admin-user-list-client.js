@@ -97,40 +97,15 @@
       const apiToken = data.user?.apiToken || user.apiToken || '';
       const callbackUrl = data.user?.callbackUrl || user.callbackUrl || '';
       const ips = Array.isArray(data.ips) ? data.ips.join('\n') : '';
-      const sellerApis = Array.isArray(data.sellerApis) ? data.sellerApis : [];
-
-      const sellerApiRows = sellerApis.length ? sellerApis.map((api) => `
-        <tr data-api-row="${api.id}">
-          <td><strong>${escape(api.name)}</strong></td>
-          <td><span class="badge badge-light border">₹${escape(api.balance || '0.00')}</span></td>
-          <td><span class="badge badge-secondary">${escape(api.method || 'GET')}</span></td>
-          <td>
-            <span class="badge ${api.isActive ? 'badge-success' : 'badge-danger'}">
-              ${api.isActive ? 'Active' : 'Inactive'}
-            </span>
-          </td>
-          <td class="text-right">
-            <button class="btn btn-sm ${api.isActive ? 'btn-outline-warning' : 'btn-outline-success'} btn-toggle-api mr-1" type="button" data-toggle-api="${api.id}" title="${api.isActive ? 'Deactivate API' : 'Activate API'}">
-              ${api.isActive ? 'Deactivate' : 'Activate'}
-            </button>
-            <button class="btn btn-sm btn-outline-danger btn-delete-api" type="button" data-delete-api="${api.id}" title="Delete API">
-              <i class="fa fa-trash"></i>
-            </button>
-          </td>
-        </tr>
-      `).join('') : '<tr><td colspan="5" class="text-center text-muted py-3">No seller APIs configured for this user yet.</td></tr>';
 
       const content = `
         <div class="config-nav">
-          <button type="button" class="config-nav-btn ${activeTab === 'tab-api' ? 'active' : ''}" data-target-tab="tab-api">
+          <button type="button" class="config-nav-btn active" data-target-tab="tab-api">
             <i class="fa fa-key mr-1"></i> API, Webhook & IP Whitelist
-          </button>
-          <button type="button" class="config-nav-btn ${activeTab === 'tab-seller' ? 'active' : ''}" data-target-tab="tab-seller">
-            <i class="fa fa-server mr-1"></i> Seller APIs (${sellerApis.length})
           </button>
         </div>
 
-        <div class="config-tab ${activeTab === 'tab-api' ? 'active' : ''}" id="tab-api">
+        <div class="config-tab active" id="tab-api">
           <form id="configureApiForm">
             <div class="user-modal-error" id="configApiError"></div>
             <div class="user-modal-success" id="configApiSuccess"></div>
@@ -164,79 +139,6 @@
               <button type="submit" class="user-save" id="btnSaveApiConfig"><i class="fa fa-check mr-1"></i> Save Configuration</button>
             </div>
           </form>
-        </div>
-
-        <div class="config-tab ${activeTab === 'tab-seller' ? 'active' : ''}" id="tab-seller">
-          <div class="user-modal-error" id="sellerApiError"></div>
-          <div class="user-modal-success" id="sellerApiSuccess"></div>
-
-          <h6 class="font-weight-bold text-dark mb-2">Configured Seller APIs</h6>
-          <div class="table-responsive mb-4 border rounded">
-            <table class="table table-sm table-striped mb-0">
-              <thead class="thead-light">
-                <tr>
-                  <th>API Name</th>
-                  <th>Balance</th>
-                  <th>Method</th>
-                  <th>Status</th>
-                  <th class="text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody>${sellerApiRows}</tbody>
-            </table>
-          </div>
-
-          <div class="card bg-light border p-3">
-            <h6 class="font-weight-bold mb-3 text-primary"><i class="fa fa-plus-circle mr-1"></i> Add / Configure New Seller API</h6>
-            <form id="addSellerApiForm">
-              <div class="user-modal-grid">
-                <div>
-                  <label class="font-weight-bold">API Name *</label>
-                  <input name="name" class="form-control" required maxlength="100" placeholder="e.g. Ezytm Seller API">
-                </div>
-                <div>
-                  <label class="font-weight-bold">Method *</label>
-                  <select name="method" class="form-control">
-                    <option value="GET">GET</option>
-                    <option value="POST">POST</option>
-                  </select>
-                </div>
-                <div class="wide">
-                  <label class="font-weight-bold">Recharge URL *</label>
-                  <input name="rechargeUrl" class="form-control" required placeholder="https://api.example.com/recharge?token=XYZ&number={MOBILE}&amount={AMOUNT}&operator={OPERATOR}&order_id={TID}">
-                  <small class="text-muted">Available tags: {MOBILE}, {AMOUNT}, {OPERATOR}, {TID}, {CIRCLE}</small>
-                </div>
-                <div>
-                  <label class="font-weight-bold">Balance URL (optional)</label>
-                  <input name="balanceUrl" class="form-control" placeholder="https://api.example.com/balance?token=XYZ">
-                </div>
-                <div>
-                  <label class="font-weight-bold">Balance Key (optional)</label>
-                  <input name="balanceKey" class="form-control" placeholder="e.g. balance or data.balance">
-                </div>
-                <div class="wide">
-                  <label class="font-weight-bold">Status Check URL (optional)</label>
-                  <input name="statusUrl" class="form-control" placeholder="https://api.example.com/status?token=XYZ&order_id={TID}">
-                </div>
-                <div>
-                  <label class="font-weight-bold">Status</label>
-                  <select name="isActive" class="form-control">
-                    <option value="true">Active</option>
-                    <option value="false">Inactive</option>
-                  </select>
-                </div>
-                <div class="d-flex align-items-end justify-content-end">
-                  <button type="submit" class="btn btn-primary font-weight-bold px-4" id="btnAddSellerApi">
-                    <i class="fa fa-save mr-1"></i> Add Seller API
-                  </button>
-                </div>
-              </div>
-            </form>
-          </div>
-
-          <div class="user-modal-actions mt-3">
-            <button type="button" class="btn btn-secondary" data-close>Close</button>
-          </div>
         </div>
       `;
 
@@ -305,70 +207,6 @@
           }
         });
       }
-
-      // Add Seller API Form Submission
-      const addApiForm = body.querySelector('#addSellerApiForm');
-      if (addApiForm) {
-        addApiForm.addEventListener('submit', async (event) => {
-          event.preventDefault();
-          hideMessages('sellerApiError', 'sellerApiSuccess');
-          const form = event.currentTarget;
-          const btn = body.querySelector('#btnAddSellerApi');
-          if (btn) btn.disabled = true;
-
-          try {
-            await post(`/api/admin/users/${selectedId}/seller-api`, {
-              name: form.elements.namedItem('name').value,
-              method: form.elements.namedItem('method').value,
-              rechargeUrl: form.elements.namedItem('rechargeUrl').value,
-              balanceUrl: form.elements.namedItem('balanceUrl').value,
-              balanceKey: form.elements.namedItem('balanceKey').value,
-              statusUrl: form.elements.namedItem('statusUrl').value,
-              isActive: form.elements.namedItem('isActive').value === 'true',
-            });
-            await loadAndRenderConfigure(user, 'tab-seller');
-            showSuccess('Seller API added successfully!', 'sellerApiSuccess');
-          } catch (error) {
-            showError(error.message, 'sellerApiError');
-            if (btn) btn.disabled = false;
-          }
-        });
-      }
-
-      // Toggle Seller API Active
-      body.querySelectorAll('[data-toggle-api]').forEach((toggleBtn) => {
-        toggleBtn.addEventListener('click', async () => {
-          const apiId = toggleBtn.dataset.toggleApi;
-          toggleBtn.disabled = true;
-          hideMessages('sellerApiError', 'sellerApiSuccess');
-          try {
-            const res = await post(`/api/admin/users/${selectedId}/seller-api/${apiId}/toggle`, {});
-            await loadAndRenderConfigure(user, 'tab-seller');
-            showSuccess(`Seller API status updated to ${res.isActive ? 'Active' : 'Inactive'}.`, 'sellerApiSuccess');
-          } catch (error) {
-            showError(error.message, 'sellerApiError');
-            toggleBtn.disabled = false;
-          }
-        });
-      });
-
-      // Delete Seller API
-      body.querySelectorAll('[data-delete-api]').forEach((delBtn) => {
-        delBtn.addEventListener('click', async () => {
-          const apiId = delBtn.dataset.deleteApi;
-          if (!window.confirm('Are you sure you want to delete this Seller API?')) return;
-          delBtn.disabled = true;
-          hideMessages('sellerApiError', 'sellerApiSuccess');
-          try {
-            await post(`/api/admin/users/${selectedId}/seller-api/${apiId}/delete`, {});
-            await loadAndRenderConfigure(user, 'tab-seller');
-            showSuccess('Seller API deleted successfully.', 'sellerApiSuccess');
-          } catch (error) {
-            showError(error.message, 'sellerApiError');
-            delBtn.disabled = false;
-          }
-        });
-      });
 
     } catch (error) {
       showError(error.message);
