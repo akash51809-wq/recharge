@@ -17,8 +17,8 @@ const createAdminServiceSettingsPage = require('../pages/admin-service-settings'
 test('ezytm plan API - Defaults and Constants', () => {
   assert.equal(DEFAULT_EZYTM_API_URL, 'https://planapi.in/api/Mobile/OperatorFetchNew');
   assert.equal(DEFAULT_EZYTM_ROFFER_URL, 'https://planapi.in/api/Mobile/RofferCheck');
-  assert.equal(DEFAULT_EZYTM_API_USER_ID, '5100');
-  assert.equal(DEFAULT_EZYTM_API_PASSWORD, 'amart@74');
+  assert.equal(typeof DEFAULT_EZYTM_API_USER_ID, 'string');
+  assert.equal(typeof DEFAULT_EZYTM_API_PASSWORD, 'string');
 });
 
 test('normalizeCircleName standardizes circle names correctly', () => {
@@ -58,16 +58,16 @@ test('fetchEzytmOperatorLookup sends GET request with ApiUserID, ApiPassword, an
   };
 
   const res = await fetchEzytmOperatorLookup({
-    apiUserId: '5100',
-    apiPassword: 'amart@74',
+    apiUserId: 'demo_user',
+    apiPassword: 'demo_password',
     mobile: '9335819686',
   });
 
   assert.equal(calledMethod, 'GET');
   const parsed = new URL(calledUrl);
   assert.equal(parsed.origin + parsed.pathname, 'https://planapi.in/api/Mobile/OperatorFetchNew');
-  assert.equal(parsed.searchParams.get('ApiUserID'), '5100');
-  assert.equal(parsed.searchParams.get('ApiPassword'), 'amart@74');
+  assert.equal(parsed.searchParams.get('ApiUserID'), 'demo_user');
+  assert.equal(parsed.searchParams.get('ApiPassword'), 'demo_password');
   assert.equal(parsed.searchParams.get('Mobileno'), '9335819686');
 
   assert.equal(res.ok, true);
@@ -98,8 +98,8 @@ test('fetchEzytmOperatorLookup handles invalid IP or error response gracefully',
   });
 
   const res = await fetchEzytmOperatorLookup({
-    apiUserId: '5100',
-    apiPassword: 'amart@74',
+    apiUserId: 'demo_user',
+    apiPassword: 'demo_password',
     mobile: '9335819686',
   });
 
@@ -152,6 +152,7 @@ test('fetchOperatorLookup routes through ezytm plan API and matches database ope
     db: mockDb,
     decryptServiceConfig: () => ({}),
     mobile: '9876543210',
+    overrideConfig: { apiUserId: 'demo_user', apiPassword: 'demo_password' },
   });
 
   assert.equal(lookup.ok, true);
@@ -230,16 +231,16 @@ test('Admin Service Settings - Plan API handlers save and test ezytm plan API co
   const saveRes = {};
   await serviceSettingsPage.handleSavePlanApiSettings(req, saveRes, {
     isEnabled: true,
-    apiUserId: '5100',
-    apiPassword: 'amart@74',
+    apiUserId: 'demo_user',
+    apiPassword: 'demo_password',
     apiUrl: 'https://planapi.in/api/Mobile/OperatorFetchNew',
   });
 
   assert.equal(saveRes.statusCode, 200);
   assert.equal(saveRes.data.ok, true);
   assert.equal(saveRes.data.planApi.brandName, 'Plan API (EZYTM)');
-  assert.equal(saveRes.data.planApi.apiUserId, '5100');
-  assert.equal(saveRes.data.planApi.apiPassword, 'amart@74');
+  assert.equal(saveRes.data.planApi.apiUserId, 'demo_user');
+  assert.equal(saveRes.data.planApi.apiPassword, 'demo_password');
   assert.equal(saveRes.data.planApi.requestType, 'GET');
   assert.equal(saveRes.data.planApi.circleUrl, 'https://planapi.in/api/Mobile/OperatorFetchNew');
   assert.equal(saveRes.data.planApi.rofferUrl, 'https://planapi.in/api/Mobile/RofferCheck');
@@ -248,8 +249,8 @@ test('Admin Service Settings - Plan API handlers save and test ezytm plan API co
   const testRes = {};
   await serviceSettingsPage.handleTestPlanApi(req, testRes, {
     mobile: '9335819686',
-    apiUserId: '5100',
-    apiPassword: 'amart@74',
+    apiUserId: 'demo_user',
+    apiPassword: 'demo_password',
   });
 
   assert.equal(testRes.statusCode, 200);
@@ -286,8 +287,8 @@ test('fetchEzytmRoffer sends GET request with credentials and operator_code', as
   };
 
   const res = await fetchEzytmRoffer({
-    apiUserId: '5100',
-    apiPassword: 'amart@74',
+    apiUserId: 'demo_user',
+    apiPassword: 'demo_password',
     mobile: '9335819686',
     operatorCode: '2',
   });
@@ -295,8 +296,8 @@ test('fetchEzytmRoffer sends GET request with credentials and operator_code', as
   assert.equal(calledMethod, 'GET');
   const parsed = new URL(calledUrl);
   assert.equal(parsed.origin + parsed.pathname, 'https://planapi.in/api/Mobile/RofferCheck');
-  assert.equal(parsed.searchParams.get('apimember_id'), '5100');
-  assert.equal(parsed.searchParams.get('api_password'), 'amart@74');
+  assert.equal(parsed.searchParams.get('apimember_id'), 'demo_user');
+  assert.equal(parsed.searchParams.get('api_password'), 'demo_password');
   assert.equal(parsed.searchParams.get('operator_code'), '2');
   assert.equal(parsed.searchParams.get('mobile_no'), '9335819686');
 
@@ -348,8 +349,8 @@ test('Admin Service Settings - handleTestPlanApiRoffer executes R-Offer fetch', 
   await serviceSettingsPage.handleTestPlanApiRoffer({}, rofferRes, {
     mobile: '9335819686',
     operatorCode: '2',
-    apiUserId: '5100',
-    apiPassword: 'amart@74',
+    apiUserId: 'demo_user',
+    apiPassword: 'demo_password',
   });
 
   assert.equal(rofferRes.statusCode, 200);

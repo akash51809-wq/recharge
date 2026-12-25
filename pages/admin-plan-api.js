@@ -208,7 +208,7 @@ module.exports = function createAdminPlanApiPage({
       // Seed from existing admin_service_settings service_key='plan_api' or default ezytm plan API
       let seedCreds = {
         domain: 'https://planapi.in',
-        userId: DEFAULT_EZYTM_API_USER_ID || '5100',
+        userId: DEFAULT_EZYTM_API_USER_ID || '',
         password: DEFAULT_EZYTM_API_PASSWORD || '',
         token: '',
       };

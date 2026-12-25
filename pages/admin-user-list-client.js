@@ -94,7 +94,7 @@
 
     try {
       const data = await get(`/api/admin/users/${selectedId}/configure`);
-      const apiToken = data.user?.apiToken || user.apiToken || '';
+      const apiTokenPreview = data.user?.apiTokenPreview || user.apiTokenPreview || '';
       const callbackUrl = data.user?.callbackUrl || user.callbackUrl || '';
       const ips = Array.isArray(data.ips) ? data.ips.join('\n') : '';
 
@@ -111,15 +111,15 @@
             <div class="user-modal-success" id="configApiSuccess"></div>
 
             <div class="form-group mb-3">
-              <label class="font-weight-bold">API Token</label>
+              <label class="font-weight-bold">API Token ${apiTokenPreview ? `<span class="badge badge-info ml-1">${escape(apiTokenPreview)}</span>` : ''}</label>
               <div class="input-group">
-                <input id="configApiTokenInput" name="apiToken" class="form-control font-monospace" value="${escape(apiToken)}" placeholder="User API token">
+                <input id="configApiTokenInput" name="apiToken" class="form-control font-monospace" value="" placeholder="${escape(apiTokenPreview ? `Stored Hash (${apiTokenPreview}) - click Generate to issue new` : 'Click Generate or enter new API token')}">
                 <div class="input-group-append">
                   <button class="btn btn-outline-secondary" type="button" id="btnCopyToken" title="Copy Token"><i class="fa fa-copy"></i> Copy</button>
                   <button class="btn btn-outline-primary" type="button" id="btnGenToken" title="Generate New Token"><i class="fa fa-refresh"></i> Generate</button>
                 </div>
               </div>
-              <small class="text-muted">Unique token used by buyer to authenticate API recharge and balance requests.</small>
+              <small class="text-muted">Tokens are one-way hashed (HMAC-SHA-256). Leave blank to keep existing token, or click Generate to show and issue a new token once.</small>
             </div>
 
             <div class="form-group mb-3">

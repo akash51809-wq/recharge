@@ -227,8 +227,10 @@ module.exports = function createUserApiDocumentPage({ db }) {
     fetch('/api/buyer/credentials',{credentials:'same-origin'}).then(function(res){if(!res.ok)throw new Error('credentials unavailable');return res.json()}).then(function(data){
       var username=document.getElementById('apiUsername'),token=document.getElementById('apiToken');
       if(username)username.textContent=data.username||'Not configured';
-      if(token)token.textContent=data.api_token||'Not configured';
+      var displayToken=data.api_token||data.api_token_preview||'';
+      if(token)token.textContent=displayToken||'Not configured (generate in API Configurations)';
       if(data.username&&data.api_token){document.querySelectorAll('[data-url-template]').forEach(function(el){el.textContent=el.textContent.replaceAll('[username]',encodeURIComponent(data.username)).replaceAll('[api_token]',encodeURIComponent(data.api_token))})}
+      else if(data.username){document.querySelectorAll('[data-url-template]').forEach(function(el){el.textContent=el.textContent.replaceAll('[username]',encodeURIComponent(data.username))})}
     }).catch(function(){var token=document.getElementById('apiToken');if(token)token.textContent='Unavailable';});
     async function copyText(value,button){try{await navigator.clipboard.writeText(value);var old=button.innerHTML;button.innerHTML='<i class="fa fa-check mr-1"></i>Copied';setTimeout(function(){button.innerHTML=old},1200)}catch(_){button.textContent='Copy unavailable'}}
     document.querySelectorAll('[data-copy-target]').forEach(function(button){button.addEventListener('click',function(){var target=document.getElementById(button.dataset.copyTarget);if(target)copyText(target.textContent,button)})});

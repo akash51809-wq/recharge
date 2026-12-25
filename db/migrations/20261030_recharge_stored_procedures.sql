@@ -25,7 +25,18 @@ DECLARE
   v_wallet wallets%ROWTYPE;
   v_cur_bal bigint;
   v_post_bal bigint;
+  v_entry_id uuid;
 BEGIN
+  IF p_amount_minor IS NULL OR p_amount_minor <= 0 THEN
+    RETURN QUERY SELECT false, 'ERR_INVALID_AMOUNT', 'Invalid recharge amount.', NULL::uuid, 0::bigint;
+    RETURN;
+  END IF;
+
+  IF p_ref_id IS NULL OR length(btrim(p_ref_id)) = 0 THEN
+    RETURN QUERY SELECT false, 'ERR_INVALID_REF_ID', 'Transaction reference ID is required.', NULL::uuid, 0::bigint;
+    RETURN;
+  END IF;
+
   -- Row-level exclusive lock on buyer wallet
   SELECT * INTO v_wallet
   FROM wallets
@@ -44,6 +55,18 @@ BEGIN
     v_cur_bal := COALESCE(v_wallet.balance_minor, 0);
   END IF;
 
+  -- Prevent duplicate debit BEFORE modifying wallet balance
+  IF EXISTS (
+    SELECT 1 FROM recharge_orders
+    WHERE user_id = p_buyer_id AND idempotency_key = p_ref_id
+  ) OR EXISTS (
+    SELECT 1 FROM wallet_entries
+    WHERE wallet_id = v_wallet.id AND idempotency_key = 'rech_deb_' || p_ref_id
+  ) THEN
+    RETURN QUERY SELECT false, 'DUPLICATE_REF_ID', 'Duplicate transaction reference id', v_wallet.id, v_cur_bal;
+    RETURN;
+  END IF;
+
   -- Verify balance sufficiency
   IF v_cur_bal < p_amount_minor THEN
     RETURN QUERY SELECT false, '128', 
@@ -54,7 +77,21 @@ BEGIN
 
   v_post_bal := v_cur_bal - p_amount_minor;
 
-  -- Atomically debit balance
+  -- Reserve idempotency ledger entry FIRST; abort if conflict occurred
+  INSERT INTO wallet_entries (
+    wallet_id, user_id, amount_minor, entry_type, reference_type, idempotency_key, description
+  ) VALUES (
+    v_wallet.id, p_buyer_id, p_amount_minor, 'debit', 'recharge_order', 'rech_deb_' || p_ref_id, 'Recharge Debit: ' || p_mobile_number
+  )
+  ON CONFLICT (wallet_id, idempotency_key) DO NOTHING
+  RETURNING id INTO v_entry_id;
+
+  IF v_entry_id IS NULL THEN
+    RETURN QUERY SELECT false, 'DUPLICATE_REF_ID', 'Duplicate transaction reference id', v_wallet.id, v_cur_bal;
+    RETURN;
+  END IF;
+
+  -- Atomically debit balance only after idempotency reservation succeeds
   IF p_is_separate THEN
     UPDATE wallets
     SET buyer_balance_minor = v_post_bal,
@@ -68,14 +105,6 @@ BEGIN
         updated_at = now()
     WHERE id = v_wallet.id;
   END IF;
-
-  -- Insert debit entry into wallet_entries
-  INSERT INTO wallet_entries (
-    wallet_id, user_id, amount_minor, entry_type, reference_type, idempotency_key, description
-  ) VALUES (
-    v_wallet.id, p_buyer_id, p_amount_minor, 'debit', 'recharge_order', 'rech_deb_' || p_ref_id, 'Recharge Debit: ' || p_mobile_number
-  )
-  ON CONFLICT (wallet_id, idempotency_key) DO NOTHING;
 
   RETURN QUERY SELECT true, '0', 'Pre-debit successful', v_wallet.id, v_post_bal;
 END;
@@ -215,3 +244,17 @@ BEGIN
   RETURN QUERY SELECT v_order_id, v_created_at, v_buyer_bal, v_seller_bal;
 END;
 $$;
+
+REVOKE ALL ON FUNCTION sp_recharge_pre_debit(uuid, bigint, text, text, boolean) FROM PUBLIC;
+REVOKE ALL ON FUNCTION sp_recharge_settle_order(uuid, uuid, text, text, bytea, text, text, uuid, text, bigint, text, text, bigint, bigint, uuid, uuid, bigint, bigint, uuid, uuid, jsonb, boolean, boolean) FROM PUBLIC;
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+    REVOKE ALL ON FUNCTION sp_recharge_pre_debit(uuid, bigint, text, text, boolean) FROM anon;
+    REVOKE ALL ON FUNCTION sp_recharge_settle_order(uuid, uuid, text, text, bytea, text, text, uuid, text, bigint, text, text, bigint, bigint, uuid, uuid, bigint, bigint, uuid, uuid, jsonb, boolean, boolean) FROM anon;
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+    REVOKE ALL ON FUNCTION sp_recharge_pre_debit(uuid, bigint, text, text, boolean) FROM authenticated;
+    REVOKE ALL ON FUNCTION sp_recharge_settle_order(uuid, uuid, text, text, bytea, text, text, uuid, text, bigint, text, text, bigint, bigint, uuid, uuid, bigint, bigint, uuid, uuid, jsonb, boolean, boolean) FROM authenticated;
+  END IF;
+END $$;

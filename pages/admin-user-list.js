@@ -2,6 +2,7 @@
 
 const { escapeHtml } = require('../lib/page-utils');
 const { renderAdminShellPage } = require('../lib/admin-dashboard-ui');
+const { maskApiToken } = require('../lib/api-token-utils');
 
 module.exports = function createAdminUserListPage({ db, formatMinorUnits, decryptMobile, normalizeIndianMobile, lookupMobile }) {
   async function sendAdminUserListPage(admin, response, searchParams, opts = {}) {
@@ -14,6 +15,7 @@ module.exports = function createAdminUserListPage({ db, formatMinorUnits, decryp
       ALTER TABLE users ADD COLUMN IF NOT EXISTS state TEXT;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS city TEXT;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS parent_user_id UUID REFERENCES users(id) ON DELETE SET NULL;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS api_token_preview TEXT;
       CREATE INDEX IF NOT EXISTS users_parent_user_idx ON users (parent_user_id) WHERE parent_user_id IS NOT NULL;
       ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS impersonated_by UUID REFERENCES users(id) ON DELETE SET NULL;
     `);
@@ -67,7 +69,7 @@ module.exports = function createAdminUserListPage({ db, formatMinorUnits, decryp
     const result = await db.query(
       `SELECT u.id, u.username, u.name, COALESCE(u.business_name, '') AS business_name,
               u.email, u.phone_ciphertext, u.status, u.created_at, u.deleted_at, u.address, u.pincode, u.state, u.city,
-              u.callback_url, u.api_token,
+              u.callback_url, u.api_token, COALESCE(u.api_token_preview, '') AS api_token_preview,
               p.id AS parent_id, p.username AS parent_username, p.name AS parent_name,
               COALESCE(w.balance_minor, 0) AS balance_minor
        FROM users u LEFT JOIN wallets w ON w.user_id=u.id AND w.currency='INR'
@@ -155,7 +157,7 @@ module.exports = function createAdminUserListPage({ db, formatMinorUnits, decryp
         deletedAt,
         balance,
         callbackUrl: user.callback_url || '',
-        apiToken: user.api_token || '',
+        apiTokenPreview: user.api_token_preview || (user.api_token ? maskApiToken(user.api_token) : ''),
       };
       const encoded = escapeHtml(JSON.stringify(details));
       const srNum = (filters.page - 1) * pageSize + index + 1;

@@ -153,6 +153,7 @@ const createFrontLandingPage = require('./pages/front-landing-page');
 const { getCachedSetting, invalidateWebsiteSettingsCache } = require('./lib/website-settings-cache');
 const { getDefaultLogoSvg, getDefaultFaviconSvg, getDefaultDashboardBannerSvg } = require('./lib/default-brand-assets');
 const { redisService } = require('./lib/redis-service');
+const { hashApiToken, maskApiToken, generateRawApiToken } = require('./lib/api-token-utils');
 const { createMobileApi } = require('./lib/mobile-api');
 const { parseUserAgent, resolveLocation, resolveLocationAsync } = require('./lib/user-agent-parser');
 const createSystemChartPage = require('./pages/system-chart');
@@ -650,9 +651,11 @@ const DATABASE_SCHEMA = `
   ALTER TABLE users ALTER COLUMN name SET NOT NULL;
   ALTER TABLE users ADD COLUMN IF NOT EXISTS business_name TEXT;
   ALTER TABLE users ADD COLUMN IF NOT EXISTS api_token TEXT;
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS api_token_hash TEXT;
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS api_token_preview TEXT;
   ALTER TABLE users ADD COLUMN IF NOT EXISTS callback_url TEXT;
-  UPDATE users SET api_token = 'tok_' || replace(gen_random_uuid()::text, '-', '') WHERE api_token IS NULL;
   CREATE UNIQUE INDEX IF NOT EXISTS users_api_token_unique ON users (api_token) WHERE api_token IS NOT NULL;
+  CREATE UNIQUE INDEX IF NOT EXISTS users_api_token_hash_unique ON users (api_token_hash) WHERE api_token_hash IS NOT NULL;
   CREATE UNIQUE INDEX IF NOT EXISTS users_username_lower_unique ON users (lower(username));
   CREATE UNIQUE INDEX IF NOT EXISTS users_phone_lookup_unique ON users (phone_lookup_hash) WHERE phone_lookup_hash IS NOT NULL;
   CREATE UNIQUE INDEX IF NOT EXISTS users_email_lower_unique ON users (lower(email)) WHERE email IS NOT NULL;
@@ -1176,6 +1179,9 @@ async function enforceSupabaseSecurityHardening(client) {
         EXECUTE 'ALTER TABLE public.' || quote_ident(r.tablename) || ' ENABLE ROW LEVEL SECURITY;';
       END LOOP;
 
+      REVOKE ALL ON ALL ROUTINES IN SCHEMA public FROM PUBLIC;
+      ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON ROUTINES FROM PUBLIC;
+
       IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
         REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon;
         REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM anon;
@@ -1193,6 +1199,8 @@ async function enforceSupabaseSecurityHardening(client) {
         ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM authenticated;
         ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON ROUTINES FROM authenticated;
       END IF;
+
+      EXECUTE 'GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO ' || quote_ident(current_user);
     END $$;
   `);
 }
@@ -1229,8 +1237,151 @@ async function initializeDatabase() {
       client.release();
     }
   }
+  await migratePlaintextApiTokens();
+  await applyStoredProcedureSecurityPatch();
   await bootstrapAdmin();
   await seedPlanApiConfig();
+}
+
+async function migratePlaintextApiTokens() {
+  try {
+    const res = await db.query('SELECT id, api_token FROM users WHERE api_token IS NOT NULL');
+    for (const row of res.rows || []) {
+      const raw = String(row.api_token || '').trim();
+      if (!raw) continue;
+      const tokenHash = hashApiToken(raw);
+      const tokenPreview = maskApiToken(raw);
+      await db.query(
+        `UPDATE users
+         SET api_token = NULL,
+             api_token_hash = COALESCE(api_token_hash, $2),
+             api_token_preview = COALESCE(api_token_preview, $3),
+             updated_at = now()
+         WHERE id = $1`,
+        [row.id, tokenHash, tokenPreview],
+      );
+    }
+  } catch (err) {
+    console.warn('[API Token Migration Warning]:', err.message);
+  }
+}
+
+async function applyStoredProcedureSecurityPatch() {
+  try {
+    await db.query(`
+      CREATE OR REPLACE FUNCTION sp_recharge_pre_debit(
+        p_buyer_id uuid,
+        p_amount_minor bigint,
+        p_ref_id text,
+        p_mobile_number text,
+        p_is_separate boolean
+      )
+      RETURNS TABLE (
+        ok boolean,
+        error_code text,
+        error_message text,
+        wallet_id uuid,
+        post_debit_balance bigint
+      )
+      LANGUAGE plpgsql
+      AS $fn$
+      DECLARE
+        v_wallet wallets%ROWTYPE;
+        v_cur_bal bigint;
+        v_post_bal bigint;
+        v_entry_id uuid;
+      BEGIN
+        IF p_amount_minor IS NULL OR p_amount_minor <= 0 THEN
+          RETURN QUERY SELECT false, 'ERR_INVALID_AMOUNT', 'Invalid recharge amount.', NULL::uuid, 0::bigint;
+          RETURN;
+        END IF;
+
+        IF p_ref_id IS NULL OR length(btrim(p_ref_id)) = 0 THEN
+          RETURN QUERY SELECT false, 'ERR_INVALID_REF_ID', 'Transaction reference ID is required.', NULL::uuid, 0::bigint;
+          RETURN;
+        END IF;
+
+        SELECT * INTO v_wallet
+        FROM wallets
+        WHERE user_id = p_buyer_id AND currency = 'INR'
+        FOR UPDATE;
+
+        IF NOT FOUND THEN
+          RETURN QUERY SELECT false, 'ERR_WALLET_NOT_FOUND', 'Wallet account not found.', NULL::uuid, 0::bigint;
+          RETURN;
+        END IF;
+
+        IF p_is_separate THEN
+          v_cur_bal := COALESCE(v_wallet.buyer_balance_minor, 0);
+        ELSE
+          v_cur_bal := COALESCE(v_wallet.balance_minor, 0);
+        END IF;
+
+        IF EXISTS (
+          SELECT 1 FROM recharge_orders
+          WHERE user_id = p_buyer_id AND idempotency_key = p_ref_id
+        ) OR EXISTS (
+          SELECT 1 FROM wallet_entries
+          WHERE wallet_id = v_wallet.id AND idempotency_key = 'rech_deb_' || p_ref_id
+        ) THEN
+          RETURN QUERY SELECT false, 'DUPLICATE_REF_ID', 'Duplicate transaction reference id', v_wallet.id, v_cur_bal;
+          RETURN;
+        END IF;
+
+        IF v_cur_bal < p_amount_minor THEN
+          RETURN QUERY SELECT false, '128',
+            CASE WHEN p_is_separate THEN 'FAILED- Insufficient Fund in Buyer Wallet' ELSE 'FAILED- Insufficient Fund' END,
+            v_wallet.id, v_cur_bal;
+          RETURN;
+        END IF;
+
+        v_post_bal := v_cur_bal - p_amount_minor;
+
+        INSERT INTO wallet_entries (
+          wallet_id, user_id, amount_minor, entry_type, reference_type, idempotency_key, description
+        ) VALUES (
+          v_wallet.id, p_buyer_id, p_amount_minor, 'debit', 'recharge_order', 'rech_deb_' || p_ref_id, 'Recharge Debit: ' || p_mobile_number
+        )
+        ON CONFLICT (wallet_id, idempotency_key) DO NOTHING
+        RETURNING id INTO v_entry_id;
+
+        IF v_entry_id IS NULL THEN
+          RETURN QUERY SELECT false, 'DUPLICATE_REF_ID', 'Duplicate transaction reference id', v_wallet.id, v_cur_bal;
+          RETURN;
+        END IF;
+
+        IF p_is_separate THEN
+          UPDATE wallets
+          SET buyer_balance_minor = v_post_bal,
+              balance_minor = GREATEST(0, balance_minor - p_amount_minor),
+              updated_at = now()
+          WHERE id = v_wallet.id;
+        ELSE
+          UPDATE wallets
+          SET balance_minor = v_post_bal,
+              buyer_balance_minor = v_post_bal,
+              updated_at = now()
+          WHERE id = v_wallet.id;
+        END IF;
+
+        RETURN QUERY SELECT true, '0', 'Pre-debit successful', v_wallet.id, v_post_bal;
+      END;
+      $fn$;
+      REVOKE ALL ON FUNCTION sp_recharge_pre_debit(uuid, bigint, text, text, boolean) FROM PUBLIC;
+      DO $perm$
+      BEGIN
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+          REVOKE ALL ON FUNCTION sp_recharge_pre_debit(uuid, bigint, text, text, boolean) FROM anon;
+        END IF;
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+          REVOKE ALL ON FUNCTION sp_recharge_pre_debit(uuid, bigint, text, text, boolean) FROM authenticated;
+        END IF;
+        EXECUTE 'GRANT EXECUTE ON FUNCTION sp_recharge_pre_debit(uuid, bigint, text, text, boolean) TO ' || quote_ident(current_user);
+      END $perm$;
+    `);
+  } catch (err) {
+    console.warn('[SP Patch Warning]:', err.message);
+  }
 }
 
 function deriveKey(purpose) {
@@ -1454,16 +1605,8 @@ function constantTimeEqual(left, right) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-function allowRate(key, limit, windowMs) {
-  const now = Date.now();
-  let bucket = authRateLimits.get(key);
-  if (!bucket || bucket.resetAt <= now) bucket = { count: 0, resetAt: now + windowMs };
-  bucket.count += 1;
-  authRateLimits.set(key, bucket);
-  if (authRateLimits.size > 5_000) {
-    for (const [oldKey, oldBucket] of authRateLimits) if (oldBucket.resetAt <= now) authRateLimits.delete(oldKey);
-  }
-  return bucket.count <= limit;
+async function allowRate(key, limit, windowMs) {
+  return redisService.allowRate(key, limit, windowMs);
 }
 
 function clientAddress(request) {
@@ -1483,7 +1626,7 @@ async function requestWhatsappOtp(request, response) {
   const mobile = normalizeIndianMobile(input.mobile || input.whatsapp);
   const phoneHash = lookupMobile(mobile);
 
-  if (!allowRate(`otp-wa:${phoneHash}`, 6, 60 * 60_000)) {
+  if (!(await allowRate(`otp-wa:${phoneHash}`, 6, 60 * 60_000))) {
     throw httpError('Too many OTP requests; please try again after 1 minute.', 429);
   }
 
@@ -1575,7 +1718,7 @@ async function requestEmailOtp(request, response) {
 
   const emailHash = lookupEmail(email);
 
-  if (!allowRate(`otp-email:${emailHash}`, 6, 60 * 60_000)) {
+  if (!(await allowRate(`otp-email:${emailHash}`, 6, 60 * 60_000))) {
     throw httpError('Too many Email OTP requests; please try again after 1 minute.', 429);
   }
 
@@ -1645,7 +1788,7 @@ async function requestEmailOtp(request, response) {
 async function requestPasswordResetOtp(request, response) {
   checkSameOrigin(request);
   const address = clientAddress(request);
-  if (!allowRate(`reset-otp:${address}`, 5, 60 * 60_000)) throw httpError('Too many OTP requests; please try again later.', 429);
+  if (!(await allowRate(`reset-otp:${address}`, 5, 60 * 60_000))) throw httpError('Too many OTP requests; please try again later.', 429);
 
   const input = await readJson(request);
   const mobile = normalizeIndianMobile(input.mobile);
@@ -1727,7 +1870,7 @@ async function resetPassword(request, response) {
     throw httpError('Password must be between 6 and 128 characters (letters, numbers, and symbols allowed).', 400);
   }
   const address = clientAddress(request);
-  if (!allowRate(`reset:${address}:${phoneHash}`, 10, 15 * 60_000)) throw httpError('Too many reset attempts; please try again after 15 minutes.', 429);
+  if (!(await allowRate(`reset:${address}:${phoneHash}`, 10, 15 * 60_000))) throw httpError('Too many reset attempts; please try again after 15 minutes.', 429);
 
   const client = await db.connect();
   try {
@@ -1798,7 +1941,7 @@ async function resetPassword(request, response) {
 
 async function registerUser(request, response) {
   checkSameOrigin(request);
-  if (!allowRate(`signup:${clientAddress(request)}`, 15, 60 * 60_000)) throw httpError('Too many registration attempts; please try again later.', 429);
+  if (!(await allowRate(`signup:${clientAddress(request)}`, 15, 60 * 60_000))) throw httpError('Too many registration attempts; please try again later.', 429);
 
   const input = await readJson(request);
   const businessName = String(input.companyName || input.businessName || input.name || '').trim();
@@ -2197,7 +2340,7 @@ async function loginUser(request, response) {
   const password = String(input.password || '');
   const address = clientAddress(request);
   const rateKey = `login:${address}:${userId.toLowerCase().slice(0, 80)}`;
-  if (!allowRate(`login-ip:${address}`, 30, 15 * 60_000) || !allowRate(rateKey, 10, 15 * 60_000)) {
+  if (!(await allowRate(`login-ip:${address}`, 30, 15 * 60_000)) || !(await allowRate(rateKey, 10, 15 * 60_000))) {
     throw httpError('Too many login attempts; please try again after 15 minutes.', 429);
   }
   if (userId.length > 80 || password.length > 256) throw httpError('Invalid user ID or password.', 401);
@@ -2575,41 +2718,26 @@ async function seedPlanApiConfig() {
     let isEnabled = true;
 
     if (row.rowCount === 0) {
-      shouldUpdate = true;
-    } else {
-      try {
-        const decrypted = decryptServiceConfig(row.rows[0].config_ciphertext);
-        isEnabled = row.rows[0].is_enabled !== false;
-        const brand = String(decrypted.brandName || decrypted.activeBrand || '').toUpperCase();
-        const url = String(decrypted.apiUrl || '').toLowerCase();
-        // If old ERS API is present or brand is not ezytm plan API, replace it completely
-        if (brand.includes('ERS') || brand.includes('EASYRECHARGE') || url.includes('easyrechargesolution.com') || decrypted.brandName !== 'ezytm plan API') {
-          shouldUpdate = true;
-        }
-      } catch (_) {
-        shouldUpdate = true;
+      const envUserId = String(process.env.EZYTM_PLAN_API_USER_ID || process.env.PLAN_API_USER_ID || '').trim();
+      const envPassword = String(process.env.EZYTM_PLAN_API_PASSWORD || process.env.PLAN_API_PASSWORD || '').trim();
+      if (envUserId && envPassword) {
+        const ezytmConfig = {
+          brandName: 'ezytm plan API',
+          activeBrand: 'ezytm plan API',
+          requestType: 'GET',
+          apiUrl: 'https://planapi.in/api/Mobile/OperatorFetchNew',
+          apiUserId: envUserId,
+          apiPassword: envPassword,
+          isEnabled: true,
+        };
+        const ciphertext = encryptServiceConfig(ezytmConfig);
+        await db.query(
+          `INSERT INTO admin_service_settings (service_key, is_enabled, config_ciphertext, updated_at)
+           VALUES ('plan_api', true, $1, now())
+           ON CONFLICT (service_key) DO NOTHING`,
+          [ciphertext],
+        );
       }
-    }
-
-    if (shouldUpdate) {
-      const ezytmConfig = {
-        brandName: 'ezytm plan API',
-        activeBrand: 'ezytm plan API',
-        requestType: 'GET',
-        apiUrl: 'https://planapi.in/api/Mobile/OperatorFetchNew',
-        apiUserId: '5100',
-        apiPassword: 'amart@74',
-        isEnabled,
-      };
-      const ciphertext = encryptServiceConfig(ezytmConfig);
-      await db.query(
-        `INSERT INTO admin_service_settings (service_key, is_enabled, config_ciphertext, updated_at)
-         VALUES ('plan_api', $1, $2, now())
-         ON CONFLICT (service_key) DO UPDATE
-         SET is_enabled = EXCLUDED.is_enabled, config_ciphertext = EXCLUDED.config_ciphertext, updated_at = now()`,
-        [isEnabled, ciphertext],
-      );
-      console.log('[Plan API Migration]: ERS Plan API completely removed from database and replaced with ezytm plan API.');
     }
   } catch (err) {
     console.warn('[Plan API Seed Warning]:', err.message);
@@ -2713,7 +2841,7 @@ async function quoteTransactionMargin(request, response) {
   const user = await getSession(request);
   if (!user) throw httpError('Login required.', 401);
   if (user.role !== 'user') throw httpError('This feature is only available to users.', 403);
-  if (!allowRate(`margin-quote:${user.id}`, 60, 60 * 60_000)) throw httpError('Too many requests; please try again shortly.', 429);
+  if (!(await allowRate(`margin-quote:${user.id}`, 60, 60 * 60_000))) throw httpError('Too many requests; please try again shortly.', 429);
   const input = await readJson(request);
   const quote = await calculateTransactionMargin(db, user.id, input);
   sendJson(response, 200, quote);
@@ -2724,7 +2852,7 @@ async function createFundRequest(request, response) {
   const user = await getSession(request);
   if (!user) throw httpError('Login required.', 401);
   if (user.role !== 'user') throw httpError('This action is only available to user accounts.', 403);
-  if (!allowRate(`fund-request:${user.id}`, 10, 60 * 60_000)) throw httpError('Too many requests; please try again after 1 hour.', 429);
+  if (!(await allowRate(`fund-request:${user.id}`, 10, 60 * 60_000))) throw httpError('Too many requests; please try again after 1 hour.', 429);
   const input = await readJson(request);
   const amount = String(input.amount || '').trim();
   if (!/^\d{1,8}(?:\.\d{1,2})?$/.test(amount)) throw httpError('Amount must be formatted correctly between 0.01 and 10,000,000.', 400);
@@ -3164,7 +3292,7 @@ async function createOperator(request, response) {
   const admin = await getSession(request);
   if (!admin) throw httpError('Login required.', 401);
   if (admin.role !== 'admin') throw httpError('Only admin can create operators.', 403);
-  if (!allowRate(`operator-create:${admin.id}`, 30, 15 * 60_000)) throw httpError('Too many operator updates; please try again later.', 429);
+  if (!(await allowRate(`operator-create:${admin.id}`, 30, 15 * 60_000))) throw httpError('Too many operator updates; please try again later.', 429);
   const input = await readJson(request, 3_000_000);
   const operatorName = String(input.operatorName || '').trim();
   const serviceType = String(input.serviceType || '').trim();
@@ -3264,7 +3392,7 @@ async function updateOperator(request, response, operatorId) {
   if (!admin) throw httpError('Login required.', 401);
   if (admin.role !== 'admin') throw httpError('Only Admin can update operators.', 403);
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(operatorId)) throw httpError('Operator ID is invalid.', 400);
-  if (!allowRate(`operator-update:${admin.id}`, 30, 15 * 60_000)) throw httpError('Too many operator updates; please try again later.', 429);
+  if (!(await allowRate(`operator-update:${admin.id}`, 30, 15 * 60_000))) throw httpError('Too many operator updates; please try again later.', 429);
   const input = await readJson(request, 3_000_000);
   const operatorName = String(input.operatorName || '').trim();
   const serviceType = String(input.serviceType || '').trim();
@@ -3353,7 +3481,7 @@ async function setOperatorStatus(request, response, operatorId) {
   if (admin.role !== 'admin') throw httpError('Only Admin can update operator status.', 403);
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(operatorId)) throw httpError('Operator ID is invalid.', 400);
   const input = await readJson(request);
-  if (!allowRate(`operator-status:${admin.id}`, 120, 15 * 60_000)) throw httpError('Too many operator updates; please try again later.', 429);
+  if (!(await allowRate(`operator-status:${admin.id}`, 120, 15 * 60_000))) throw httpError('Too many operator updates; please try again later.', 429);
 
   const updates = [];
   const params = [operatorId];
@@ -3397,7 +3525,7 @@ async function deleteOperator(request, response, operatorId) {
   if (admin.role !== 'admin') throw httpError('Only Admin can delete operators.', 403);
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(operatorId)) throw httpError('Operator ID is invalid.', 400);
   await readJson(request);
-  if (!allowRate(`operator-delete:${admin.id}`, 30, 15 * 60_000)) throw httpError('Too many operator updates; please try again later.', 429);
+  if (!(await allowRate(`operator-delete:${admin.id}`, 30, 15 * 60_000))) throw httpError('Too many operator updates; please try again later.', 429);
   const result = await db.query(
     `UPDATE operator_definitions SET status='inactive', deleted_at=now(), updated_at=now()
      WHERE id=$1 AND deleted_at IS NULL RETURNING id`, [operatorId],
@@ -3421,7 +3549,7 @@ async function requireAdminAndUser(request, userId) {
 
 async function updateManagedUser(request, response, userId) {
   const admin = await requireAdminAndUser(request, userId);
-  if (!allowRate(`admin-user-update:${admin.id}`, 40, 15 * 60_000)) throw httpError('Too many user updates; please try again later.', 429);
+  if (!(await allowRate(`admin-user-update:${admin.id}`, 40, 15 * 60_000))) throw httpError('Too many user updates; please try again later.', 429);
   const input = await readJson(request);
   const name = String(input.name || '').trim();
   const mobile = normalizeIndianMobile(input.mobile);
@@ -3474,7 +3602,7 @@ async function updateManagedUser(request, response, userId) {
 
 async function changeManagedUserPassword(request, response, userId) {
   const admin = await requireAdminAndUser(request, userId);
-  if (!allowRate(`admin-user-password:${admin.id}`, 20, 15 * 60_000)) throw httpError('Too many password updates; please try again later.', 429);
+  if (!(await allowRate(`admin-user-password:${admin.id}`, 20, 15 * 60_000))) throw httpError('Too many password updates; please try again later.', 429);
   const input = await readJson(request);
   const password = String(input.password || '');
   if (!password || password.length < 6 || password.length > 128) {
@@ -3533,7 +3661,7 @@ async function setManagedUserStatus(request, response, userId) {
   const admin = await requireAdminAndUser(request, userId);
   const input = await readJson(request);
   if (!['active', 'blocked', 'pending'].includes(input.status)) throw httpError('Status must be Active, Inactive or Pending.', 400);
-  if (!allowRate(`admin-user-status:${admin.id}`, 60, 15 * 60_000)) throw httpError('Too many user status updates; please try again later.', 429);
+  if (!(await allowRate(`admin-user-status:${admin.id}`, 60, 15 * 60_000))) throw httpError('Too many user status updates; please try again later.', 429);
   const client = await db.connect();
   try {
     await client.query('BEGIN');
@@ -3552,7 +3680,7 @@ async function setManagedUserStatus(request, response, userId) {
 async function deleteManagedUser(request, response, userId) {
   const admin = await requireAdminAndUser(request, userId);
   await readJson(request);
-  if (!allowRate(`admin-user-delete:${admin.id}`, 15, 15 * 60_000)) throw httpError('Too many user delete requests; please try again later.', 429);
+  if (!(await allowRate(`admin-user-delete:${admin.id}`, 15, 15 * 60_000))) throw httpError('Too many user delete requests; please try again later.', 429);
   const client = await db.connect();
   try {
     await client.query('BEGIN');
@@ -3607,7 +3735,7 @@ async function getManagedUserMargins(request, response, userId) {
 async function getManagedUserConfigure(request, response, userId) {
   const admin = await requireAdminAndUser(request, userId);
   const userRes = await db.query(
-    `SELECT id, username, name, email, callback_url, api_token
+    `SELECT id, username, name, email, callback_url, api_token, api_token_preview
      FROM users WHERE id = $1 AND role = 'user' AND deleted_at IS NULL`,
     [userId],
   );
@@ -3628,7 +3756,8 @@ async function getManagedUserConfigure(request, response, userId) {
       name: user.name,
       email: user.email || '',
       callbackUrl: user.callback_url || '',
-      apiToken: user.api_token || '',
+      apiToken: '',
+      apiTokenPreview: user.api_token_preview || (user.api_token ? maskApiToken(user.api_token) : ''),
     },
     ips: ipRes.rows.map((r) => r.ip_address),
   });
@@ -3649,17 +3778,24 @@ async function updateManagedUserConfigure(request, response, userId) {
     }
   }
 
-  let apiToken = String(input.apiToken || '').trim();
-  if (apiToken) {
-    if (apiToken.length < 8 || apiToken.length > 128) throw httpError('API Token must be between 8 and 128 characters.', 400);
-    if (!/^[a-zA-Z0-9_\-]+$/.test(apiToken)) throw httpError('API Token contains invalid characters.', 400);
+  let rawToken = String(input.apiToken || '').trim();
+  let generatedToken = '';
+  if (rawToken) {
+    if (rawToken.length < 8 || rawToken.length > 128) throw httpError('API Token must be between 8 and 128 characters.', 400);
+    if (!/^[a-zA-Z0-9_\-]+$/.test(rawToken)) throw httpError('API Token contains invalid characters.', 400);
+  } else if (input.regenerateToken === true) {
+    rawToken = generateRawApiToken();
+    generatedToken = rawToken;
+  }
+
+  const tokenHash = rawToken ? hashApiToken(rawToken) : null;
+  const tokenPreview = rawToken ? maskApiToken(rawToken) : null;
+  if (tokenHash) {
     const existingToken = await db.query(
-      'SELECT id FROM users WHERE api_token = $1 AND id != $2 AND deleted_at IS NULL',
-      [apiToken, userId],
+      'SELECT id FROM users WHERE (api_token_hash = $1 OR api_token = $2) AND id != $3 AND deleted_at IS NULL',
+      [tokenHash, rawToken, userId],
     );
     if (existingToken.rowCount) throw httpError('This API Token is already in use by another user.', 400);
-  } else {
-    apiToken = 'tok_' + crypto.randomUUID().replace(/-/g, '');
   }
 
   let rawIps = [];
@@ -3677,11 +3813,17 @@ async function updateManagedUserConfigure(request, response, userId) {
   try {
     await client.query('BEGIN');
 
-    const updated = await client.query(
-      `UPDATE users SET callback_url = $1, api_token = $2, updated_at = now()
-       WHERE id = $3 AND role = 'user' AND deleted_at IS NULL RETURNING id`,
-      [callbackUrl || null, apiToken, userId],
-    );
+    const updated = tokenHash
+      ? await client.query(
+          `UPDATE users SET callback_url = $1, api_token = NULL, api_token_hash = $2, api_token_preview = $3, updated_at = now()
+           WHERE id = $4 AND role = 'user' AND deleted_at IS NULL RETURNING id, api_token_preview`,
+          [callbackUrl || null, tokenHash, tokenPreview, userId],
+        )
+      : await client.query(
+          `UPDATE users SET callback_url = $1, updated_at = now()
+           WHERE id = $2 AND role = 'user' AND deleted_at IS NULL RETURNING id, api_token_preview`,
+          [callbackUrl || null, userId],
+        );
     if (!updated.rowCount) throw httpError('User not found.', 404);
 
     await client.query('DELETE FROM user_whitelisted_ips WHERE user_id = $1', [userId]);
@@ -3696,7 +3838,7 @@ async function updateManagedUserConfigure(request, response, userId) {
 
     await client.query(
       'INSERT INTO admin_audit_logs (admin_user_id, action, target_type, target_id, details) VALUES ($1,$2,$3,$4,$5)',
-      [admin.id, 'user_configure_updated', 'user', userId, { callbackUrl, apiToken, ipsCount: cleanIps.length }],
+      [admin.id, 'user_configure_updated', 'user', userId, { callbackUrl, apiTokenPreview: tokenPreview || updated.rows[0].api_token_preview || '', ipsCount: cleanIps.length }],
     );
 
     await client.query('COMMIT');
@@ -3711,7 +3853,8 @@ async function updateManagedUserConfigure(request, response, userId) {
     ok: true,
     message: 'User API & Webhook configuration saved successfully.',
     callbackUrl,
-    apiToken,
+    apiTokenPreview: tokenPreview || '',
+    generatedToken: generatedToken || undefined,
     ips: cleanIps,
   });
 }
@@ -7767,8 +7910,8 @@ async function handleRequest(request, response) {
         if (!mobile || mobile.replace(/\D/g, '').length < 10) {
           throw httpError('10-digit mobile number is required.', 400);
         }
-        let apiUserId = '5100';
-        let apiPassword = 'amart@74';
+        let apiUserId = String(process.env.EZYTM_PLAN_API_USER_ID || process.env.PLAN_API_USER_ID || '').trim();
+        let apiPassword = String(process.env.EZYTM_PLAN_API_PASSWORD || process.env.PLAN_API_PASSWORD || '').trim();
         try {
           const cfgRow = await db.query(`SELECT config_ciphertext FROM admin_service_settings WHERE service_key = 'plan_api' AND is_enabled = true LIMIT 1`);
           if (cfgRow.rowCount > 0 && cfgRow.rows[0].config_ciphertext) {

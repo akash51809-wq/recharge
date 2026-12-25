@@ -1,7 +1,10 @@
 'use strict';
 
+const crypto = require('node:crypto');
+const net = require('node:net');
 const { escapeHtml } = require('../lib/page-utils');
 const { renderAdminShellPage } = require('../lib/admin-dashboard-ui');
+const { getClientIp, verifyIpWhitelisted } = require('../lib/client-ip');
 const {
   extractTextFromDocumentBuffer,
   parseApiDocumentationText,
@@ -11,6 +14,12 @@ const {
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const AVAILABLE_SERVICES = ['Mobile', 'DTH', 'Postpaid', 'Electricity', 'Gas', 'Water', 'Broadband', 'FASTag'];
 const MAX_DOC_BYTES = 5 * 1024 * 1024;
+
+function timingSafeStrEqual(a, b) {
+  const left = Buffer.from(String(a || ''), 'utf8');
+  const right = Buffer.from(String(b || ''), 'utf8');
+  return left.length > 0 && left.length === right.length && crypto.timingSafeEqual(left, right);
+}
 
 function buildCallbackSlug(name) {
   const cleaned = String(name || '')
@@ -102,6 +111,7 @@ module.exports = function createAdminApiAddPage({
     const ourIpAddress = process.env.SERVER_PUBLIC_IP || requestHostIp || '116.202.172.205';
     const templatesJsonSafe = JSON.stringify(templates).replace(/</g, '\\u003c');
 
+    const defaultCbSecret = crypto.randomBytes(16).toString('hex');
     const extraCss = `
       .aa-wrap { width: 100%; padding: 0; }
       .aa-alert {
@@ -442,6 +452,16 @@ module.exports = function createAdminApiAddPage({
                   <button type="button" id="btnCopyCallback" class="aa-btn aa-btn-cyan" style="height:28px;padding:0 11px;font-size:11px;flex-shrink:0;" title="Copy Callback URL">
                     <i class="fa fa-copy"></i> Copy
                   </button>
+                  <button type="button" id="btnCopySecuredCallback" class="aa-btn aa-btn-slate" style="height:28px;padding:0 10px;font-size:10.5px;flex-shrink:0;" title="Copy Callback URL with Secret Token">
+                    <i class="fa fa-lock"></i> With Secret
+                  </button>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:6px;margin-top:6px;align-items:center;">
+                  <input id="apiCallbackSecretBox" type="text" class="aa-input font-monospace" style="height:26px;font-size:10.5px;" value="${escapeHtml(defaultCbSecret)}" placeholder="Callback Secret (HMAC / ?secret=)">
+                  <input id="apiCallbackAllowedIps" type="text" class="aa-input font-monospace" style="height:26px;font-size:10.5px;" placeholder="Optional Callback Server IP(s), comma-separated">
+                  <label style="display:inline-flex;align-items:center;gap:5px;font-size:10.5px;font-weight:700;color:#0f2942;margin:0;cursor:pointer;white-space:nowrap;">
+                    <input id="chkRequireCbAuth" type="checkbox"> Require Auth
+                  </label>
                 </div>
               </div>
               <div>
@@ -724,6 +744,24 @@ module.exports = function createAdminApiAddPage({
               navigator.clipboard.writeText(cbUrlBox.value).then(function () {
                 btnCopyCb.innerHTML = '<i class="fa fa-check"></i> Copied';
                 setTimeout(function () { btnCopyCb.innerHTML = '<i class="fa fa-copy"></i> Copy'; }, 1800);
+              }).catch(function () {});
+            });
+          }
+
+          var btnCopySecuredCb = document.getElementById('btnCopySecuredCallback');
+          if (btnCopySecuredCb && cbUrlBox) {
+            btnCopySecuredCb.addEventListener('click', function () {
+              if (!nameInput.value.trim()) {
+                showAlert(false, '<span>Please enter API Name first to copy its secured Callback URL.</span>');
+                nameInput.focus();
+                return;
+              }
+              var secEl = document.getElementById('apiCallbackSecretBox');
+              var sec = secEl ? secEl.value.trim() : '';
+              var secured = sec ? (cbUrlBox.value + '?secret=' + encodeURIComponent(sec)) : cbUrlBox.value;
+              navigator.clipboard.writeText(secured).then(function () {
+                btnCopySecuredCb.innerHTML = '<i class="fa fa-check"></i> Copied';
+                setTimeout(function () { btnCopySecuredCb.innerHTML = '<i class="fa fa-lock"></i> With Secret'; }, 1800);
               }).catch(function () {});
             });
           }
@@ -1152,6 +1190,9 @@ module.exports = function createAdminApiAddPage({
                 var payload = {
                   name: nameInput.value.trim(),
                   callbackUrl: computeCallbackUrl(),
+                  callbackSecret: document.getElementById('apiCallbackSecretBox') ? document.getElementById('apiCallbackSecretBox').value.trim() : '',
+                  allowedCallbackIps: document.getElementById('apiCallbackAllowedIps') ? document.getElementById('apiCallbackAllowedIps').value.trim() : '',
+                  requireCallbackAuth: document.getElementById('chkRequireCbAuth') ? document.getElementById('chkRequireCbAuth').checked : false,
                   sourceType: sourceVal === 'other' ? 'other' : 'template',
                   templateId: sourceVal === 'other' ? null : sourceVal,
                   services: services,
@@ -1367,6 +1408,16 @@ module.exports = function createAdminApiAddPage({
     const sourceType = input.sourceType === 'other' ? 'other' : 'template';
     const services = Array.isArray(input.services) ? input.services.map((s) => String(s).trim()).filter(Boolean) : [];
     const alertSettings = input.alertSettings && typeof input.alertSettings === 'object' ? input.alertSettings : {};
+    const rawCbSecret = String(input.callbackSecret || '').trim();
+    const callbackSecret = rawCbSecret && rawCbSecret.length >= 8 ? rawCbSecret.slice(0, 128) : crypto.randomBytes(16).toString('hex');
+    const requireCallbackAuth = Boolean(input.requireCallbackAuth);
+    const rawAllowedIps = Array.isArray(input.allowedCallbackIps)
+      ? input.allowedCallbackIps
+      : String(input.allowedCallbackIps || '').split(/[\r\n,;]+/).map((s) => s.trim()).filter(Boolean);
+    const allowedCallbackIps = [...new Set(rawAllowedIps)];
+    for (const ip of allowedCallbackIps) {
+      if (!net.isIP(ip)) throw httpError(`Invalid Callback IP address: ${ip}`, 400);
+    }
 
     let templateId = null;
     let templateName = null;
@@ -1401,6 +1452,9 @@ module.exports = function createAdminApiAddPage({
         statusCheck: generated.statusCheck,
         dispute: generated.dispute,
         callback: generated.callback,
+        callbackSecret,
+        requireCallbackAuth,
+        allowedCallbackIps,
         operatorCodes: generated.operatorCodes,
         circleCodes: generated.circleCodes,
       };
@@ -1435,6 +1489,9 @@ module.exports = function createAdminApiAddPage({
         recharge: manual.recharge || {},
         statusCheck: manual.statusCheck || {},
         dispute: manual.dispute || {},
+        callbackSecret,
+        requireCallbackAuth,
+        allowedCallbackIps,
       };
 
       if (!balanceValue && balUrl) {
@@ -1494,6 +1551,9 @@ module.exports = function createAdminApiAddPage({
       name: saved.rows[0].name,
       callbackSlug: saved.rows[0].callback_slug,
       callbackUrl: saved.rows[0].callback_url,
+      callbackSecret,
+      requireCallbackAuth,
+      allowedCallbackIps,
       balanceValue,
       message: 'API saved and configured successfully.',
     });
@@ -1519,6 +1579,52 @@ module.exports = function createAdminApiAddPage({
     if (searchParams) {
       for (const [k, v] of searchParams.entries()) {
         if (incoming[k] === undefined) incoming[k] = v;
+      }
+    }
+
+    // Dual-Mode Callback Authentication:
+    // 1. Validate caller IP if allowedCallbackIps is configured.
+    // 2. Validate secret/HMAC if requireCallbackAuth is enabled OR caller supplied a secret/signature.
+    const cfg = apiRow.config && typeof apiRow.config === 'object' ? apiRow.config : {};
+    const savedSecret = String(cfg.callbackSecret || '').trim();
+    const requireAuth = Boolean(cfg.requireCallbackAuth);
+    const allowedIps = Array.isArray(cfg.allowedCallbackIps) ? cfg.allowedCallbackIps.filter(Boolean) : [];
+    const callerIp = getClientIp(request) || '';
+
+    if (allowedIps.length > 0 && !verifyIpWhitelisted(callerIp, allowedIps)) {
+      throw httpError('Callback IP is not authorized for this API.', 403);
+    }
+
+    const reqHeaders = (request && request.headers) || {};
+    const suppliedSecret = String(
+      reqHeaders['x-callback-secret'] ||
+      reqHeaders['x-webhook-secret'] ||
+      incoming.secret ||
+      incoming.cb_secret ||
+      incoming.callback_secret ||
+      incoming.webhook_secret ||
+      '',
+    ).trim();
+    const suppliedSigRaw = String(reqHeaders['x-signature'] || reqHeaders['x-hub-signature-256'] || '').trim();
+    const suppliedSig = suppliedSigRaw.replace(/^sha256=/i, '').toLowerCase();
+
+    let secretMatched = false;
+    if (savedSecret && suppliedSecret) {
+      secretMatched = timingSafeStrEqual(suppliedSecret, savedSecret);
+    }
+    if (!secretMatched && savedSecret && suppliedSig) {
+      const hmacQuery = crypto.createHmac('sha256', savedSecret).update(`${cleanSlug}:${JSON.stringify(bodyPayload || {})}`).digest('hex');
+      const hmacPayloadOnly = crypto.createHmac('sha256', savedSecret).update(JSON.stringify(bodyPayload || {})).digest('hex');
+      secretMatched = timingSafeStrEqual(suppliedSig, hmacQuery) || timingSafeStrEqual(suppliedSig, hmacPayloadOnly);
+    }
+
+    if ((suppliedSecret || suppliedSig) && savedSecret && !secretMatched) {
+      throw httpError('Invalid callback authentication secret or signature.', 401);
+    }
+    if (requireAuth) {
+      const authorizedByIp = allowedIps.length > 0 && verifyIpWhitelisted(callerIp, allowedIps);
+      if (!secretMatched && !authorizedByIp) {
+        throw httpError('Callback authentication secret or signature is required.', 401);
       }
     }
 
@@ -1576,9 +1682,11 @@ module.exports = function createAdminApiAddPage({
                  callback_response = $3,
                  callback_last_sent_at = now(),
                  updated_at = now()
-             WHERE idempotency_key = $4 OR provider_reference = $4
+             WHERE (idempotency_key = $4 OR provider_reference = $4)
+               AND status IN ('pending', 'processing')
+               AND (seller_api_id IS NULL OR seller_api_id = $5)
              RETURNING id`,
-            [mappedStatus, incomingOpId, JSON.stringify(incoming).slice(0, 1000), incomingRef],
+            [mappedStatus, incomingOpId, JSON.stringify(incoming).slice(0, 1000), incomingRef, apiRow.id],
           ).catch(() => ({ rowCount: 0 }));
           orderUpdated = ordRes.rowCount > 0;
         }

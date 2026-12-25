@@ -5,6 +5,7 @@ const net = require('node:net');
 const { escapeHtml } = require('../lib/page-utils');
 const { addPanelChrome } = require('../lib/panel-chrome');
 const { getClientIp } = require('../lib/client-ip');
+const { hashApiToken, maskApiToken, generateRawApiToken } = require('../lib/api-token-utils');
 
 /**
  * User Panel API Configurations Page (`/extra/api-configurations`).
@@ -20,7 +21,7 @@ module.exports = function createUserApiConfigurationsPage({
   httpError,
 }) {
   function generateFreshApiToken() {
-    return 'tok_' + crypto.randomBytes(24).toString('hex');
+    return generateRawApiToken();
   }
 
   function normalizeAndValidateIps(rawList) {
@@ -51,7 +52,7 @@ module.exports = function createUserApiConfigurationsPage({
     const detectedIp = getClientIp(request) || '';
 
     const [userRes, ipsRes] = await Promise.all([
-      db.query('SELECT id, username, name, callback_url, api_token FROM users WHERE id = $1 LIMIT 1', [user.id]),
+      db.query('SELECT id, username, name, callback_url, api_token, api_token_preview FROM users WHERE id = $1 LIMIT 1', [user.id]),
       db.query(
         "SELECT id, ip_address, status, created_at FROM user_whitelisted_ips WHERE user_id = $1 AND status IN ('approved', 'active') ORDER BY created_at ASC",
         [user.id],
@@ -60,7 +61,7 @@ module.exports = function createUserApiConfigurationsPage({
 
     const uRow = userRes.rows[0] || {};
     const callbackUrl = uRow.callback_url || '';
-    const apiToken = uRow.api_token || '';
+    const apiTokenPreview = uRow.api_token_preview || (uRow.api_token ? maskApiToken(uRow.api_token) : '');
     const ips = (ipsRes.rows || []).map((r) => String(r.ip_address || '').trim()).filter(Boolean);
 
     const extraCss = `
@@ -225,14 +226,14 @@ module.exports = function createUserApiConfigurationsPage({
 
                   <!-- 3. Generate API Token -->
                   <div class="ac-field">
-                    <label class="ac-lbl" for="acApiToken">API Token</label>
+                    <label class="ac-lbl" for="acApiToken">API Token <span class="hint">(Hashed in DB — shown once upon generation)</span></label>
                     <div class="ac-input-group">
-                      <input id="acApiToken" type="text" class="ac-input font-monospace" value="${escapeHtml(apiToken)}" readonly>
+                      <input id="acApiToken" type="text" class="ac-input font-monospace" value="${escapeHtml(apiTokenPreview)}" data-token-regenerated="false" placeholder="Click Generate API Token to issue a token" readonly>
                       <button type="button" id="btnCopyToken" class="ac-btn ac-btn-slate" title="Copy Token"><i class="fa fa-copy"></i> Copy</button>
                       <button type="button" id="btnGenToken" class="ac-btn ac-btn-amber"><i class="fa fa-refresh"></i> Generate API Token</button>
                     </div>
                     <div id="acTokenNotice" class="ac-token-notice">
-                      <i class="fa fa-info-circle mr-1"></i> New API Token generated. Click <strong>Save</strong> below to activate it and invalidate the old token immediately.
+                      <i class="fa fa-info-circle mr-1"></i> New API Token generated! Copy it now and click <strong>Save</strong> to activate it (the full token is shown only once for security).
                     </div>
                     <div class="ac-sub">All API requests require this current token. Regenerating &amp; saving immediately rejects requests using the old token.</div>
                   </div>
@@ -365,6 +366,7 @@ module.exports = function createUserApiConfigurationsPage({
         var data = await res.json().catch(function () { return {}; });
         if (!res.ok) throw new Error(data.error || 'Failed to generate token.');
         tokenInp.value = data.token;
+        tokenInp.dataset.tokenRegenerated = 'true';
         tokenNotice.classList.add('show');
       } catch (err) {
         msgEl.className = 'ac-msg text-danger';
@@ -391,7 +393,7 @@ module.exports = function createUserApiConfigurationsPage({
           body: JSON.stringify({
             callbackUrl: document.getElementById('acCallbackUrl').value.trim(),
             whitelistedIps: ips,
-            apiToken: tokenInp.value.trim(),
+            apiToken: tokenInp.dataset.tokenRegenerated === 'true' ? tokenInp.value.trim() : '',
           }),
         });
         var data = await res.json().catch(function () { return {}; });
@@ -439,8 +441,9 @@ module.exports = function createUserApiConfigurationsPage({
 
     const whitelistedIps = normalizeAndValidateIps(input.whitelistedIps || []);
 
-    const apiToken = String(input.apiToken || '').trim();
-    if (!apiToken || !/^[A-Za-z0-9_-]{16,128}$/.test(apiToken)) {
+    const rawTokenInput = String(input.apiToken || '').trim();
+    const isReplacingToken = Boolean(rawTokenInput && !rawTokenInput.includes('•'));
+    if (isReplacingToken && !/^[A-Za-z0-9_-]{16,128}$/.test(rawTokenInput)) {
       throw httpError('Valid API Token (16-128 chars) is required.', 400);
     }
 
@@ -448,18 +451,29 @@ module.exports = function createUserApiConfigurationsPage({
     try {
       await client.query('BEGIN');
 
-      const dupCheck = await client.query(
-        'SELECT id FROM users WHERE api_token = $1 AND id <> $2 AND deleted_at IS NULL LIMIT 1',
-        [apiToken, user.id],
-      );
-      if (dupCheck.rowCount > 0) {
-        throw httpError('Generated token collision; please click Generate API Token again.', 409);
-      }
+      let apiTokenPreview = '';
+      if (isReplacingToken) {
+        const tokenHash = hashApiToken(rawTokenInput);
+        apiTokenPreview = maskApiToken(rawTokenInput);
+        const dupCheck = await client.query(
+          'SELECT id FROM users WHERE (api_token_hash = $1 OR api_token = $2) AND id <> $3 AND deleted_at IS NULL LIMIT 1',
+          [tokenHash, rawTokenInput, user.id],
+        );
+        if (dupCheck.rowCount > 0) {
+          throw httpError('Generated token collision; please click Generate API Token again.', 409);
+        }
 
-      await client.query(
-        'UPDATE users SET callback_url = $1, api_token = $2, updated_at = now() WHERE id = $3',
-        [callbackUrl || null, apiToken, user.id],
-      );
+        await client.query(
+          'UPDATE users SET callback_url = $1, api_token = NULL, api_token_hash = $2, api_token_preview = $3, updated_at = now() WHERE id = $4',
+          [callbackUrl || null, tokenHash, apiTokenPreview, user.id],
+        );
+      } else {
+        const upd = await client.query(
+          'UPDATE users SET callback_url = $1, updated_at = now() WHERE id = $2 RETURNING api_token_preview',
+          [callbackUrl || null, user.id],
+        );
+        apiTokenPreview = upd.rows?.[0]?.api_token_preview || '';
+      }
 
       await client.query('DELETE FROM user_whitelisted_ips WHERE user_id = $1', [user.id]);
       for (const ip of whitelistedIps) {
@@ -474,7 +488,7 @@ module.exports = function createUserApiConfigurationsPage({
         ok: true,
         callbackUrl: callbackUrl || '',
         whitelistedIps,
-        apiToken,
+        apiTokenPreview,
         message: 'API configuration saved successfully!',
       });
     } catch (err) {

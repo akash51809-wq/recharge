@@ -68,23 +68,26 @@ test('API Configurations Page: Save Callback URL, IPs & Regenerated Token invali
   let ipStore = [];
 
   const runSql = async (sql, params = []) => {
-    if (sql.includes('SELECT id, username, name, callback_url, api_token FROM users')) {
+    if (sql.includes('SELECT id, username, name, callback_url, api_token')) {
       return { rowCount: 1, rows: [userState] };
     }
     if (sql.includes('FROM users u')) {
-      const tokenParam = params.length === 2 ? params[1] : params[0];
-      if (tokenParam === userState.api_token) {
+      const tokenHashParam = params.length >= 2 ? (params.length === 3 ? params[1] : params[0]) : '';
+      const rawTokenParam = params.length >= 2 ? (params.length === 3 ? params[2] : params[1]) : params[0];
+      if (tokenHashParam === userState.api_token_hash || (userState.api_token && rawTokenParam === userState.api_token)) {
         return { rowCount: 1, rows: [userState] };
       }
       return { rowCount: 0, rows: [] };
     }
-    if (sql.includes('SELECT id FROM users WHERE api_token')) {
+    if (sql.includes('SELECT id FROM users WHERE (api_token_hash')) {
       return { rowCount: 0, rows: [] };
     }
     if (sql.includes('UPDATE users SET callback_url')) {
       userState.callback_url = params[0];
-      userState.api_token = params[1];
-      return { rowCount: 1, rows: [] };
+      userState.api_token = null;
+      userState.api_token_hash = params[1];
+      userState.api_token_preview = params[2];
+      return { rowCount: 1, rows: [{ api_token_preview: params[2] }] };
     }
     if (sql.includes('DELETE FROM user_whitelisted_ips')) {
       ipStore = [];
@@ -163,7 +166,9 @@ test('API Configurations Page: Save Callback URL, IPs & Regenerated Token invali
   });
   assert.strictEqual(saveRes.statusCode, 200);
   assert.strictEqual(userState.callback_url, 'https://client.example.com/webhook');
-  assert.strictEqual(userState.api_token, freshToken);
+  assert.strictEqual(userState.api_token, null);
+  assert.ok(userState.api_token_hash && userState.api_token_hash.length === 64, 'Token must be stored as HMAC-SHA-256 hash');
+  assert.ok(userState.api_token_preview && userState.api_token_preview.includes('••••'), 'Preview must be masked');
 
   // 5. Enforce Token & IP on Buyer API Service (Recharge, Balance, Complain)
   const buyerService = createBuyerApiService({

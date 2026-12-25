@@ -1298,7 +1298,7 @@ module.exports = function createAdminServiceSettingsPage({
                         <label for="ezytmApiUserId" class="font-weight-bold small text-dark">
                           User ID / Member ID <span class="text-danger">*</span>
                         </label>
-                        <input type="text" id="ezytmApiUserId" class="form-control font-monospace font-weight-bold" placeholder="e.g. 5100" value="5100" required>
+                        <input type="text" id="ezytmApiUserId" class="form-control font-monospace font-weight-bold" placeholder="Enter ApiUserID" value="" required>
                         <small class="form-text text-muted">Your registered MemberID credentials (apimember_id / ApiUserID)</small>
                       </div>
 
@@ -1307,7 +1307,7 @@ module.exports = function createAdminServiceSettingsPage({
                           Password / API Password <span class="text-danger">*</span>
                         </label>
                         <div class="input-group">
-                          <input type="password" id="ezytmApiPassword" class="form-control font-monospace font-weight-bold" placeholder="Enter ApiPassword" value="amart@74" required>
+                          <input type="password" id="ezytmApiPassword" class="form-control font-monospace font-weight-bold" placeholder="Enter ApiPassword" value="" required>
                           <div class="input-group-append">
                             <button type="button" class="btn btn-outline-secondary btn-toggle-pw" data-for="#ezytmApiPassword">
                               <i class="fa fa-eye"></i>
@@ -2311,10 +2311,10 @@ module.exports = function createAdminServiceSettingsPage({
             document.getElementById('planApiProvider').value = p.provider || 'ezytm';
           }
           if (document.getElementById('ezytmApiUserId')) {
-            document.getElementById('ezytmApiUserId').value = p.apiUserId || '5100';
+            document.getElementById('ezytmApiUserId').value = p.apiUserId || '';
           }
           if (document.getElementById('ezytmApiPassword')) {
-            document.getElementById('ezytmApiPassword').value = p.apiPassword || 'amart@74';
+            document.getElementById('ezytmApiPassword').value = p.apiPassword || '';
           }
         }
 
@@ -3085,8 +3085,8 @@ module.exports = function createAdminServiceSettingsPage({
           brandName: 'Plan API (EZYTM)',
           activeBrand: 'Plan API (EZYTM)',
           requestType: 'GET',
-          apiUserId: document.getElementById('ezytmApiUserId') ? document.getElementById('ezytmApiUserId').value.trim() : '5100',
-          apiPassword: document.getElementById('ezytmApiPassword') ? document.getElementById('ezytmApiPassword').value.trim() : 'amart@74',
+          apiUserId: document.getElementById('ezytmApiUserId') ? document.getElementById('ezytmApiUserId').value.trim() : '',
+          apiPassword: document.getElementById('ezytmApiPassword') ? document.getElementById('ezytmApiPassword').value.trim() : '',
         };
 
         try {
@@ -3135,8 +3135,8 @@ module.exports = function createAdminServiceSettingsPage({
           mobile,
           brand: 'Plan API (EZYTM)',
           provider: 'ezytm',
-          apiUserId: document.getElementById('ezytmApiUserId') ? document.getElementById('ezytmApiUserId').value.trim() : '5100',
-          apiPassword: document.getElementById('ezytmApiPassword') ? document.getElementById('ezytmApiPassword').value.trim() : 'amart@74',
+          apiUserId: document.getElementById('ezytmApiUserId') ? document.getElementById('ezytmApiUserId').value.trim() : '',
+          apiPassword: document.getElementById('ezytmApiPassword') ? document.getElementById('ezytmApiPassword').value.trim() : '',
         };
 
         try {
@@ -3215,8 +3215,8 @@ module.exports = function createAdminServiceSettingsPage({
           mobile,
           operatorCode,
           provider: 'ezytm',
-          apiUserId: document.getElementById('ezytmApiUserId') ? document.getElementById('ezytmApiUserId').value.trim() : '5100',
-          apiPassword: document.getElementById('ezytmApiPassword') ? document.getElementById('ezytmApiPassword').value.trim() : 'amart@74',
+          apiUserId: document.getElementById('ezytmApiUserId') ? document.getElementById('ezytmApiUserId').value.trim() : '',
+          apiPassword: document.getElementById('ezytmApiPassword') ? document.getElementById('ezytmApiPassword').value.trim() : '',
         };
 
         try {
@@ -3832,8 +3832,8 @@ module.exports = function createAdminServiceSettingsPage({
         provider: 'ezytm',
         brandName: 'Plan API (EZYTM)',
         activeBrand: 'Plan API (EZYTM)',
-        apiUserId: '5100',
-        apiPassword: 'amart@74',
+        apiUserId: process.env.EZYTM_PLAN_API_USER_ID || process.env.PLAN_API_USER_ID || '',
+        apiPassword: process.env.EZYTM_PLAN_API_PASSWORD || process.env.PLAN_API_PASSWORD || '',
         circleUrl: 'https://planapi.in/api/Mobile/OperatorFetchNew',
         rofferUrl: 'https://planapi.in/api/Mobile/RofferCheck',
         apiUrl: 'https://planapi.in/api/Mobile/OperatorFetchNew',
@@ -3846,11 +3846,11 @@ module.exports = function createAdminServiceSettingsPage({
       result.plan_api.requestType = 'GET';
       result.plan_api.circleUrl = 'https://planapi.in/api/Mobile/OperatorFetchNew';
       result.plan_api.rofferUrl = 'https://planapi.in/api/Mobile/RofferCheck';
-      if (!result.plan_api.apiUserId || result.plan_api.apiUserId === '9335819686') {
-        result.plan_api.apiUserId = '5100';
+      if (!result.plan_api.apiUserId) {
+        result.plan_api.apiUserId = process.env.EZYTM_PLAN_API_USER_ID || process.env.PLAN_API_USER_ID || '';
       }
       if (!result.plan_api.apiPassword) {
-        result.plan_api.apiPassword = 'amart@74';
+        result.plan_api.apiPassword = process.env.EZYTM_PLAN_API_PASSWORD || process.env.PLAN_API_PASSWORD || '';
       }
       if (!result.plan_api.apiUrl || result.plan_api.apiUrl.includes('easyrechargesolution')) {
         result.plan_api.apiUrl = 'https://planapi.in/api/Mobile/OperatorFetchNew';
@@ -4504,8 +4504,8 @@ module.exports = function createAdminServiceSettingsPage({
     const requestType = 'GET';
     const circleUrl = 'https://planapi.in/api/Mobile/OperatorFetchNew';
     const rofferUrl = 'https://planapi.in/api/Mobile/RofferCheck';
-    const apiUserId = String(input.apiUserId || input.ezytmApiUserId || '5100').trim();
-    const apiPassword = String(input.apiPassword || input.ezytmApiPassword || 'amart@74').trim();
+    const apiUserId = String(input.apiUserId || input.ezytmApiUserId || process.env.EZYTM_PLAN_API_USER_ID || process.env.PLAN_API_USER_ID || '').trim();
+    const apiPassword = String(input.apiPassword || input.ezytmApiPassword || process.env.EZYTM_PLAN_API_PASSWORD || process.env.PLAN_API_PASSWORD || '').trim();
 
     if (isEnabled && (!apiUserId || !apiPassword)) {
       throw httpError('Plan API (EZYTM) credentials (User ID and Password) are required.', 400);
@@ -4546,8 +4546,8 @@ module.exports = function createAdminServiceSettingsPage({
       throw httpError('Valid 10-digit mobile number is required for Operator Look.', 400);
     }
 
-    const apiUserId = String(input.apiUserId || input.ezytmApiUserId || '5100').trim();
-    const apiPassword = String(input.apiPassword || input.ezytmApiPassword || 'amart@74').trim();
+    const apiUserId = String(input.apiUserId || input.ezytmApiUserId || process.env.EZYTM_PLAN_API_USER_ID || process.env.PLAN_API_USER_ID || '').trim();
+    const apiPassword = String(input.apiPassword || input.ezytmApiPassword || process.env.EZYTM_PLAN_API_PASSWORD || process.env.PLAN_API_PASSWORD || '').trim();
     const apiUrl = 'https://planapi.in/api/Mobile/OperatorFetchNew';
 
     const overrideConfig = {
@@ -4598,8 +4598,8 @@ module.exports = function createAdminServiceSettingsPage({
     }
 
     const operatorCode = String(input.operatorCode || input.opCode || '2').trim();
-    const apiUserId = String(input.apiUserId || input.ezytmApiUserId || '5100').trim();
-    const apiPassword = String(input.apiPassword || input.ezytmApiPassword || 'amart@74').trim();
+    const apiUserId = String(input.apiUserId || input.ezytmApiUserId || process.env.EZYTM_PLAN_API_USER_ID || process.env.PLAN_API_USER_ID || '').trim();
+    const apiPassword = String(input.apiPassword || input.ezytmApiPassword || process.env.EZYTM_PLAN_API_PASSWORD || process.env.PLAN_API_PASSWORD || '').trim();
     const apiUrl = 'https://planapi.in/api/Mobile/RofferCheck';
 
     try {

@@ -112,16 +112,21 @@ test('Admin User List - Action Buttons & Configure Feature', async (t) => {
     assert.equal(capturedHtml.includes('user-action password'), true, 'Password button must remain');
     assert.equal(capturedHtml.includes('user-action delete'), true, 'Delete button must remain');
 
-    // 5. User details in data-configure must include callbackUrl and apiToken
+    // 5. User details in data-configure must include callbackUrl and masked apiTokenPreview (never raw plaintext token)
     assert.equal(
       capturedHtml.includes('https://webhook.site/test-callback'),
       true,
       'Encoded data must contain user callback_url'
     );
     assert.equal(
-      capturedHtml.includes('tok_test1234567890'),
+      capturedHtml.includes('tok_••••••••7890'),
       true,
-      'Encoded data must contain user api_token'
+      'Encoded data must contain masked apiTokenPreview'
+    );
+    assert.equal(
+      capturedHtml.includes('tok_test1234567890'),
+      false,
+      'Encoded data must NOT expose raw plaintext api_token'
     );
   });
 });

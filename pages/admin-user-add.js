@@ -3,6 +3,7 @@
 const crypto = require('node:crypto');
 const { escapeHtml } = require('../lib/page-utils');
 const { renderAdminShellPage } = require('../lib/admin-dashboard-ui');
+const { hashApiToken, maskApiToken, generateRawApiToken } = require('../lib/api-token-utils');
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -845,7 +846,9 @@ module.exports = function createAdminUserAddPage({
 
     const hasKycInput = Boolean(panNumber || aadharNumber || gstNumber || panCardData || aadharFrontData || aadharBackData);
     const kycStatus = hasKycInput && panNumber && aadharNumber ? 'approved' : (hasKycInput ? 'pending' : 'not_submitted');
-    const apiToken = 'tok_' + crypto.randomBytes(16).toString('hex');
+    const rawApiToken = generateRawApiToken();
+    const apiTokenHash = hashApiToken(rawApiToken);
+    const apiTokenPreview = maskApiToken(rawApiToken);
 
     const client = await db.connect();
     try {
@@ -866,20 +869,20 @@ module.exports = function createAdminUserAddPage({
         `INSERT INTO users (
            username, name, business_name, email, phone_ciphertext, phone_lookup_hash,
            parent_user_id, address, city, state, pincode, password_hash, role, status,
-           api_token, user_type, account_type, capping_balance_minor, remark,
+           api_token, api_token_hash, api_token_preview, user_type, account_type, capping_balance_minor, remark,
            whatsapp_number, whatsapp_group_name, birth_date,
            bank_details, low_balance_alerts, profile_documents, kyc_status
          ) VALUES (
            $1, $2, $3, $4, $5, $6,
            $7, $8, $9, $10, $11, $12, 'user', $13,
-           $14, $15, $16, $17, $18,
-           $19, $20, $21,
-           $22::jsonb, $23::jsonb, $24::jsonb, $25
+           NULL, $14, $15, $16, $17, $18, $19,
+           $20, $21, $22,
+           $23::jsonb, $24::jsonb, $25::jsonb, $26
          ) RETURNING id, username, name, business_name, status, email`,
         [
           mobile, personName, firmName, emailRaw, encryptMobile(mobile), phoneHash,
           parentUserId, address, city, state, pincode, passwordHash, status,
-          apiToken, userType, accountType, cappingMinor, remark,
+          apiTokenHash, apiTokenPreview, userType, accountType, cappingMinor, remark,
           whatsappNumber, whatsappGroupName, birthDate,
           JSON.stringify(bankDetails), JSON.stringify(lowBalanceAlerts), JSON.stringify(profileDocuments), kycStatus,
         ],
