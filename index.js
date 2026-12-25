@@ -1677,7 +1677,7 @@ async function requestPasswordResetOtp(request, response) {
     );
     const uName = userRes.rows[0]?.name || userRes.rows[0]?.username || 'User';
     const uEmail = userRes.rows[0]?.email;
-    const requestHost = request.headers['x-forwarded-host'] || request.headers.host || 'exchange.easyrechargesolution.com';
+    const requestHost = request.headers['x-forwarded-host'] || request.headers.host || 'easyrechargesolution.com';
     const requestProto = request.headers['x-forwarded-proto'] || (IS_PRODUCTION ? 'https' : 'http');
     const resetUrl = `${requestProto}://${requestHost}/auth/reset-password`;
 
@@ -1925,7 +1925,7 @@ async function registerUser(request, response) {
   }
 
   // Send Welcome Message via Notification Template & Credentials dispatch
-  const requestHost = request.headers['x-forwarded-host'] || request.headers.host || 'exchange.easyrechargesolution.com';
+  const requestHost = request.headers['x-forwarded-host'] || request.headers.host || 'easyrechargesolution.com';
   const requestProto = request.headers['x-forwarded-proto'] || (IS_PRODUCTION ? 'https' : 'http');
   const loginUrl = `${requestProto}://${requestHost}/admin/login`;
 
@@ -2842,7 +2842,7 @@ async function createFundRequest(request, response) {
 
   const reqId = saved.rows[0].id;
   const formattedAmt = formatMinorUnits(amountMinor);
-  const requestHost = request.headers['x-forwarded-host'] || request.headers.host || 'exchange.easyrechargesolution.com';
+  const requestHost = request.headers['x-forwarded-host'] || request.headers.host || 'easyrechargesolution.com';
   const requestProto = request.headers['x-forwarded-proto'] || (IS_PRODUCTION ? 'https' : 'http');
   const adminUrl = `${requestProto}://${requestHost}/admin/payments/pending-fund-request`;
 
@@ -4380,7 +4380,7 @@ const AUTH_CLIENT_JS = `
 const routes = new Map([
   ['GET /health', async () => ({
     statusCode: 200,
-    body: { status: 'ok', service: 'exchange', timestamp: new Date().toISOString(), uptime: Math.floor(process.uptime()) },
+    body: { status: 'ok', service: 'recharge', timestamp: new Date().toISOString(), uptime: Math.floor(process.uptime()) },
   })],
   ['GET /ping', async () => ({
     statusCode: 200,
@@ -4390,7 +4390,7 @@ const routes = new Map([
 
 // Auto Keep-Alive Pinger (Render Free Tier Sleep Prevention)
 function startKeepAlivePinger() {
-  const targetUrl = (process.env.PING_URL || process.env.RENDER_EXTERNAL_URL || 'https://exchange.easyrechargesolution.com').trim();
+  const targetUrl = (process.env.PING_URL || process.env.RENDER_EXTERNAL_URL || 'https://easyrechargesolution.com').trim();
   if (!targetUrl || targetUrl.includes('localhost') || targetUrl.includes('127.0.0.1')) return;
 
   const pingEndpoint = targetUrl.replace(/\/$/, '') + '/health';
@@ -7260,7 +7260,7 @@ async function handleRequest(request, response) {
         );
 
         const actionText = action === 'delete' ? 'deleting whitelisted IP' : `whitelisting IP ${ip || ''}`.trim();
-        const waMsg = `Exchange Security: Your OTP for ${actionText} is ${otp}. Valid for 5 minutes. Do not share with anyone.`;
+        const waMsg = `Recharge Security: Your OTP for ${actionText} is ${otp}. Valid for 5 minutes. Do not share with anyone.`;
 
         if (mobile) {
           sendWhatsappNotification({
@@ -7420,7 +7420,7 @@ async function handleRequest(request, response) {
         );
 
         const actionText = action === 'delete' ? 'removing callback URL' : 'updating recharge callback URL';
-        const waMsg = `Exchange Security: Your OTP for ${actionText} is ${otp}. Valid for 5 minutes. Do not share with anyone.`;
+        const waMsg = `Recharge Security: Your OTP for ${actionText} is ${otp}. Valid for 5 minutes. Do not share with anyone.`;
 
         if (mobile) {
           sendWhatsappNotification({
@@ -7879,7 +7879,7 @@ async function handleRequest(request, response) {
     if (statusCode === 500) {
       console.error('Error processing request:', error);
       const diagnostic = `${new Date().toISOString()} ${request.method} ${url?.pathname || safePath(request.url)}\n${String(error?.stack || error).slice(0, 6000)}\n\n`;
-      await fsp.appendFile(path.join(__dirname, 'exchange-local-error.log'), diagnostic, 'utf8').catch(() => {});
+      await fsp.appendFile(path.join(__dirname, 'recharge-local-error.log'), diagnostic, 'utf8').catch(() => {});
     }
     if (!response.headersSent && !response.destroyed) {
       const message = statusCode === 500 ? 'Internal server error occurred.' : error.message;
@@ -7928,7 +7928,7 @@ async function startServer() {
   try {
     await initializeDatabase();
     server.listen(PORT, HOST, () => {
-      console.log(`Exchange API running at http://${HOST}:${PORT}`);
+      console.log(`Recharge API running at http://${HOST}:${PORT}`);
       console.log('✓ Supabase / PostgreSQL database connection active and ready.');
     });
     // Auto-reconnect WhatsApp if session exists in DB or disk

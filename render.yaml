@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: exchange-platform
+    name: recharge-platform
     env: node
     plan: free
     buildCommand: npm install
