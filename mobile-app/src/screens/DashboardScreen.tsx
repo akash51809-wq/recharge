@@ -130,9 +130,10 @@ export function DashboardScreen({
   onRefresh,
   onLogout,
 }: DashboardScreenProps) {
+  const isConsumerUser = String(dashboard.user.userType || '').toUpperCase() === 'USER';
   const [activePromoIndex, setActivePromoIndex] = useState(0);
   const [activeTab, setActiveTab] = useState<'home' | 'recharge' | 'cart' | 'bills' | 'account'>(
-    'home',
+    isConsumerUser ? 'recharge' : 'home',
   );
   const [favorites, setFavorites] = useState<Record<string, boolean>>({});
 
@@ -309,6 +310,16 @@ export function DashboardScreen({
               </View>
             </LinearGradient>
           </View>
+
+          {/* Direct Recharge Option placeholder for consumer USER signups */}
+          {isConsumerUser ? (
+            <View style={styles.userRechargeBanner}>
+              <Text style={styles.userRechargeTitle}>Recharge Option (USER)</Text>
+              <Text style={styles.userRechargeSub}>
+                Verified via WhatsApp OTP. Recharge execution screen is ready for next step configuration.
+              </Text>
+            </View>
+          ) : null}
 
           {/* Row 2: Three Action Feature Cards (Mobile Recharge / Bill Payments / Shopping & Offers) */}
           <View style={styles.featureRow}>
@@ -1269,5 +1280,24 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: '#FFFFFF',
     ...ICE_THEME.shadows.floating,
+  },
+  userRechargeBanner: {
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#86EFAC',
+    borderRadius: 14,
+    padding: 12,
+    marginBottom: 12,
+  },
+  userRechargeTitle: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: '#065F46',
+    marginBottom: 2,
+  },
+  userRechargeSub: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: '#047857',
   },
 });

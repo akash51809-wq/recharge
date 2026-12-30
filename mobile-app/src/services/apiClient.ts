@@ -11,6 +11,7 @@ export interface MobileUser {
   businessName?: string;
   tierLabel?: string;
   role: string;
+  userType?: string;
   city?: string;
   state?: string;
 }
@@ -158,6 +159,66 @@ export async function loginMobileUser(params: {
     message: String(data.message || 'Login successful.'),
     token,
     user: data.user as MobileUser,
+  };
+}
+
+export async function sendUserWhatsappOtp(params: {
+  baseUrl: string;
+  mobile: string;
+}): Promise<{ message: string; cooldownSeconds?: number }> {
+  const endpoint = `${params.baseUrl.replace(/\/+$/, '')}/api/auth/user-otp/send`;
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      accept: 'application/json',
+    },
+    body: JSON.stringify({
+      mobile: params.mobile.replace(/\D/g, '').slice(-10),
+    }),
+  });
+  const data = await parseJsonSafe(response);
+  if (!response.ok) {
+    throw new Error(String(data.error || data.message || `Failed to send OTP (${response.status})`));
+  }
+  return {
+    message: String(data.message || 'OTP sent on WhatsApp.'),
+    cooldownSeconds: typeof data.cooldownSeconds === 'number' ? data.cooldownSeconds : 30,
+  };
+}
+
+export async function verifyUserWhatsappOtp(params: {
+  baseUrl: string;
+  mobile: string;
+  otp: string;
+}): Promise<{ message: string; token: string; user: MobileUser; isNewUser?: boolean }> {
+  const endpoint = `${params.baseUrl.replace(/\/+$/, '')}/api/auth/user-otp/verify`;
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      accept: 'application/json',
+    },
+    body: JSON.stringify({
+      mobile: params.mobile.replace(/\D/g, '').slice(-10),
+      otp: params.otp.replace(/\D/g, '').slice(0, 6),
+      portal: 'mobile',
+    }),
+  });
+  const data = await parseJsonSafe(response);
+  if (!response.ok) {
+    throw new Error(String(data.error || data.message || `OTP verification failed (${response.status})`));
+  }
+  const token = typeof data.token === 'string' ? data.token : '';
+  if (!token) {
+    throw new Error('Mobile session token was not returned by the server.');
+  }
+  await saveSessionToken(token);
+  return {
+    message: String(data.message || 'Verified successfully.'),
+    token,
+    user: data.user as MobileUser,
+    isNewUser: Boolean(data.isNewUser),
   };
 }
 

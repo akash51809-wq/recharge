@@ -2,6 +2,7 @@
 
 const { escapeHtml } = require('../lib/page-utils');
 const { renderAdminShellPage } = require('../lib/admin-dashboard-ui');
+const { evaluateAndCreditReferralReward } = require('../lib/b2c-referral-service');
 const { getClientAmountWordsHelperScript } = require('../lib/amount-words');
 
 const ALLOWED_PAYMENT_MODES = [
@@ -908,6 +909,14 @@ module.exports = function createAdminFundTransferPage({
     } finally {
       client.release();
     }
+
+    await evaluateAndCreditReferralReward({
+      db,
+      refereeUserId: targetUser.id,
+      eventType: 'wallet_load',
+      serviceCategory: 'wallet_load',
+      amountMinor,
+    }).catch(() => {});
 
     if (typeof sendNotificationEvent === 'function') {
       try {

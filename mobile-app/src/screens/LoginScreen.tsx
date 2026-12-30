@@ -14,7 +14,13 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ICE_THEME } from '../theme/iceTheme';
-import { loginMobileUser, saveServerUrl, type MobileUser } from '../services/apiClient';
+import {
+  loginMobileUser,
+  saveServerUrl,
+  sendUserWhatsappOtp,
+  verifyUserWhatsappOtp,
+  type MobileUser,
+} from '../services/apiClient';
 
 interface LoginScreenProps {
   serverUrl: string;
@@ -27,6 +33,10 @@ export function LoginScreen({
   onServerUrlChange,
   onLoginSuccess,
 }: LoginScreenProps) {
+  const [authMode, setAuthMode] = useState<'signup_otp' | 'api_login'>('signup_otp');
+  const [signupMobile, setSignupMobile] = useState('');
+  const [signupOtp, setSignupOtp] = useState('');
+  const [otpSentForMobile, setOtpSentForMobile] = useState<string | null>(null);
   const [userId, setUserId] = useState('');
   const [password, setPassword] = useState('');
   const [otp, setOtp] = useState('');
@@ -37,6 +47,58 @@ export function LoginScreen({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showServerConfig, setShowServerConfig] = useState(false);
   const [draftServerUrl, setDraftServerUrl] = useState(serverUrl);
+
+  async function triggerMobileOtpSend(rawMobile: string, force = false) {
+    const digits = rawMobile.replace(/\D/g, '').slice(0, 10);
+    if (!/^[6-9]\d{9}$/.test(digits)) {
+      if (force) setErrorMessage('Please enter a valid 10-digit WhatsApp mobile number.');
+      return;
+    }
+    if (isSubmitting || (!force && otpSentForMobile === digits)) return;
+
+    setErrorMessage(null);
+    setStatusMessage('Sending OTP on WhatsApp...');
+    setIsSubmitting(true);
+    try {
+      const res = await sendUserWhatsappOtp({ baseUrl: serverUrl, mobile: digits });
+      setOtpSentForMobile(digits);
+      setStatusMessage(res.message);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Unable to send WhatsApp OTP.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  async function triggerMobileOtpVerify(rawMobile: string, rawOtp: string) {
+    const digits = rawMobile.replace(/\D/g, '').slice(0, 10);
+    const cleanOtp = rawOtp.replace(/\D/g, '').slice(0, 6);
+    if (!/^[6-9]\d{9}$/.test(digits)) {
+      setErrorMessage('Please enter a valid 10-digit WhatsApp mobile number.');
+      return;
+    }
+    if (!/^\d{6}$/.test(cleanOtp)) {
+      setErrorMessage('Please enter the 6-digit WhatsApp OTP.');
+      return;
+    }
+    if (isSubmitting) return;
+
+    setErrorMessage(null);
+    setStatusMessage(null);
+    setIsSubmitting(true);
+    try {
+      const result = await verifyUserWhatsappOtp({
+        baseUrl: serverUrl,
+        mobile: digits,
+        otp: cleanOtp,
+      });
+      onLoginSuccess({ token: result.token, user: result.user });
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'OTP verification failed.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
 
   async function handleSaveServerUrl() {
     setErrorMessage(null);
@@ -182,105 +244,221 @@ export function LoginScreen({
                 </View>
               ) : null}
 
-              {/* User ID / Mobile Input */}
-              <Text style={styles.inputLabel}>User ID / Mobile Number</Text>
-              <View style={styles.inputShell}>
-                <View style={styles.inputIconWrap}>
-                  <Ionicons name="person" size={18} color={ICE_THEME.colors.primary} />
-                </View>
-                <TextInput
-                  style={styles.input}
-                  value={userId}
-                  onChangeText={setUserId}
-                  placeholder="Enter User ID or 10-digit mobile"
-                  placeholderTextColor="#8BA3C4"
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  returnKeyType="next"
-                />
-              </View>
-
-              {/* Password Input */}
-              <Text style={styles.inputLabel}>Password</Text>
-              <View style={styles.inputShell}>
-                <View style={styles.inputIconWrap}>
-                  <Ionicons name="lock-closed" size={18} color={ICE_THEME.colors.primary} />
-                </View>
-                <TextInput
-                  style={styles.input}
-                  value={password}
-                  onChangeText={setPassword}
-                  placeholder="Enter your password"
-                  placeholderTextColor="#8BA3C4"
-                  secureTextEntry={!showPassword}
-                  autoCapitalize="none"
-                  returnKeyType={requireOtp ? 'next' : 'done'}
-                  onSubmitEditing={() => {
-                    if (!requireOtp) handleSignIn();
-                  }}
-                />
+              {/* Mode Switcher: USER Quick OTP Signup vs API User Login */}
+              <View style={styles.modeTabRow}>
                 <Pressable
-                  onPress={() => setShowPassword((prev) => !prev)}
-                  style={styles.eyeButton}
-                  hitSlop={10}
+                  onPress={() => {
+                    setAuthMode('signup_otp');
+                    setErrorMessage(null);
+                    setStatusMessage(null);
+                  }}
+                  style={[styles.modeTabBtn, authMode === 'signup_otp' && styles.modeTabBtnActive]}
                 >
-                  <Ionicons
-                    name={showPassword ? 'eye-off' : 'eye'}
-                    size={19}
-                    color={ICE_THEME.colors.navyMuted}
-                  />
+                  <Text style={[styles.modeTabText, authMode === 'signup_otp' && styles.modeTabTextActive]}>
+                    USER Signup (OTP)
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    setAuthMode('api_login');
+                    setErrorMessage(null);
+                    setStatusMessage(null);
+                  }}
+                  style={[styles.modeTabBtn, authMode === 'api_login' && styles.modeTabBtnActive]}
+                >
+                  <Text style={[styles.modeTabText, authMode === 'api_login' && styles.modeTabTextActive]}>
+                    API User Login
+                  </Text>
                 </Pressable>
               </View>
 
-              {/* Conditional OTP Field */}
-              {requireOtp ? (
-                <View>
-                  <Text style={styles.inputLabel}>Verification OTP</Text>
+              {authMode === 'signup_otp' ? (
+                <>
+                  <Text style={styles.inputLabel}>Mobile Number (WhatsApp OTP)</Text>
                   <View style={styles.inputShell}>
                     <View style={styles.inputIconWrap}>
-                      <Ionicons name="key" size={18} color={ICE_THEME.colors.purple} />
+                      <Ionicons name="logo-whatsapp" size={18} color={ICE_THEME.colors.green} />
                     </View>
                     <TextInput
                       style={styles.input}
-                      value={otp}
-                      onChangeText={setOtp}
-                      placeholder="Enter 6-digit OTP"
+                      value={signupMobile}
+                      onChangeText={(txt) => {
+                        const digits = txt.replace(/\D/g, '').slice(0, 10);
+                        setSignupMobile(digits);
+                        if (digits.length === 10 && /^[6-9]\d{9}$/.test(digits)) {
+                          void triggerMobileOtpSend(digits, false);
+                        }
+                      }}
+                      placeholder="Enter 10-digit WhatsApp mobile"
                       placeholderTextColor="#8BA3C4"
-                      keyboardType="number-pad"
-                      maxLength={6}
+                      keyboardType="phone-pad"
+                      maxLength={10}
                     />
                   </View>
-                </View>
-              ) : null}
 
-              {/* Glossy Primary Sign In CTA */}
-              <Pressable
-                onPress={handleSignIn}
-                disabled={isSubmitting}
-                style={({ pressed }) => [
-                  styles.loginBtnOuter,
-                  pressed && styles.pressedScale,
-                  isSubmitting && styles.disabledBtn,
-                ]}
-              >
-                <LinearGradient
-                  colors={['#3B82F6', '#2563EB', '#1D4ED8']}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 1 }}
-                  style={styles.loginBtnGradient}
-                >
-                  {isSubmitting ? (
-                    <ActivityIndicator size="small" color="#FFFFFF" />
-                  ) : (
-                    <>
-                      <Text style={styles.loginBtnText}>
-                        {requireOtp ? 'Verify OTP & Sign In' : 'Sign In to Dashboard'}
-                      </Text>
-                      <Ionicons name="arrow-forward-circle" size={20} color="#FFFFFF" />
-                    </>
-                  )}
-                </LinearGradient>
-              </Pressable>
+                  {otpSentForMobile ? (
+                    <View>
+                      <Text style={styles.inputLabel}>6-Digit WhatsApp OTP</Text>
+                      <View style={styles.inputShell}>
+                        <View style={styles.inputIconWrap}>
+                          <Ionicons name="key" size={18} color={ICE_THEME.colors.purple} />
+                        </View>
+                        <TextInput
+                          style={styles.input}
+                          value={signupOtp}
+                          onChangeText={(txt) => {
+                            const digits = txt.replace(/\D/g, '').slice(0, 6);
+                            setSignupOtp(digits);
+                            if (digits.length === 6 && otpSentForMobile) {
+                              void triggerMobileOtpVerify(signupMobile, digits);
+                            }
+                          }}
+                          placeholder="Enter 6-digit OTP"
+                          placeholderTextColor="#8BA3C4"
+                          keyboardType="number-pad"
+                          maxLength={6}
+                        />
+                      </View>
+                    </View>
+                  ) : null}
+
+                  <Pressable
+                    onPress={() => {
+                      if (!otpSentForMobile) {
+                        void triggerMobileOtpSend(signupMobile, true);
+                      } else {
+                        void triggerMobileOtpVerify(signupMobile, signupOtp);
+                      }
+                    }}
+                    disabled={isSubmitting}
+                    style={({ pressed }) => [
+                      styles.loginBtnOuter,
+                      pressed && styles.pressedScale,
+                      isSubmitting && styles.disabledBtn,
+                    ]}
+                  >
+                    <LinearGradient
+                      colors={['#10B981', '#059669', '#047857']}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 1 }}
+                      style={styles.loginBtnGradient}
+                    >
+                      {isSubmitting ? (
+                        <ActivityIndicator size="small" color="#FFFFFF" />
+                      ) : (
+                        <>
+                          <Text style={styles.loginBtnText}>
+                            {otpSentForMobile ? 'Verify OTP & Open Recharge' : 'Send WhatsApp OTP'}
+                          </Text>
+                          <Ionicons name="arrow-forward-circle" size={20} color="#FFFFFF" />
+                        </>
+                      )}
+                    </LinearGradient>
+                  </Pressable>
+                </>
+              ) : (
+                <>
+                  {/* User ID / Mobile Input */}
+                  <Text style={styles.inputLabel}>User ID / Mobile Number</Text>
+                  <View style={styles.inputShell}>
+                    <View style={styles.inputIconWrap}>
+                      <Ionicons name="person" size={18} color={ICE_THEME.colors.primary} />
+                    </View>
+                    <TextInput
+                      style={styles.input}
+                      value={userId}
+                      onChangeText={setUserId}
+                      placeholder="Enter User ID or 10-digit mobile"
+                      placeholderTextColor="#8BA3C4"
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      returnKeyType="next"
+                    />
+                  </View>
+
+                  {/* Password Input */}
+                  <Text style={styles.inputLabel}>Password</Text>
+                  <View style={styles.inputShell}>
+                    <View style={styles.inputIconWrap}>
+                      <Ionicons name="lock-closed" size={18} color={ICE_THEME.colors.primary} />
+                    </View>
+                    <TextInput
+                      style={styles.input}
+                      value={password}
+                      onChangeText={setPassword}
+                      placeholder="Enter your password"
+                      placeholderTextColor="#8BA3C4"
+                      secureTextEntry={!showPassword}
+                      autoCapitalize="none"
+                      returnKeyType={requireOtp ? 'next' : 'done'}
+                      onSubmitEditing={() => {
+                        if (!requireOtp) handleSignIn();
+                      }}
+                    />
+                    <Pressable
+                      onPress={() => setShowPassword((prev) => !prev)}
+                      style={styles.eyeButton}
+                      hitSlop={10}
+                    >
+                      <Ionicons
+                        name={showPassword ? 'eye-off' : 'eye'}
+                        size={19}
+                        color={ICE_THEME.colors.navyMuted}
+                      />
+                    </Pressable>
+                  </View>
+
+                  {/* Conditional OTP Field */}
+                  {requireOtp ? (
+                    <View>
+                      <Text style={styles.inputLabel}>Verification OTP</Text>
+                      <View style={styles.inputShell}>
+                        <View style={styles.inputIconWrap}>
+                          <Ionicons name="key" size={18} color={ICE_THEME.colors.purple} />
+                        </View>
+                        <TextInput
+                          style={styles.input}
+                          value={otp}
+                          onChangeText={setOtp}
+                          placeholder="Enter 6-digit OTP"
+                          placeholderTextColor="#8BA3C4"
+                          keyboardType="number-pad"
+                          maxLength={6}
+                        />
+                      </View>
+                    </View>
+                  ) : null}
+
+                  {/* Glossy Primary Sign In CTA */}
+                  <Pressable
+                    onPress={handleSignIn}
+                    disabled={isSubmitting}
+                    style={({ pressed }) => [
+                      styles.loginBtnOuter,
+                      pressed && styles.pressedScale,
+                      isSubmitting && styles.disabledBtn,
+                    ]}
+                  >
+                    <LinearGradient
+                      colors={['#3B82F6', '#2563EB', '#1D4ED8']}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 1 }}
+                      style={styles.loginBtnGradient}
+                    >
+                      {isSubmitting ? (
+                        <ActivityIndicator size="small" color="#FFFFFF" />
+                      ) : (
+                        <>
+                          <Text style={styles.loginBtnText}>
+                            {requireOtp ? 'Verify OTP & Sign In' : 'Sign In to Dashboard'}
+                          </Text>
+                          <Ionicons name="arrow-forward-circle" size={20} color="#FFFFFF" />
+                        </>
+                      )}
+                    </LinearGradient>
+                  </Pressable>
+                </>
+              )}
 
               {/* Quick Trust Pills */}
               <View style={styles.trustRow}>
@@ -664,5 +842,35 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#7A92B2',
     marginTop: 14,
+  },
+  modeTabRow: {
+    flexDirection: 'row',
+    backgroundColor: '#EAF2FE',
+    borderRadius: 12,
+    padding: 4,
+    marginBottom: 14,
+    gap: 6,
+  },
+  modeTabBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 9,
+    alignItems: 'center',
+  },
+  modeTabBtnActive: {
+    backgroundColor: '#FFFFFF',
+    shadowColor: '#1E3A8A',
+    shadowOpacity: 0.12,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+  },
+  modeTabText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#5B7087',
+  },
+  modeTabTextActive: {
+    color: '#1D4ED8',
+    fontWeight: '800',
   },
 });

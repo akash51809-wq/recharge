@@ -129,6 +129,13 @@ const {
 const createAdminApiSettingPage = require('./pages/admin-api-setting');
 const createAdminApiAddPage = require('./pages/admin-api-add');
 const createAdminGeneralSettingsPage = require('./pages/admin-general-settings');
+const createAdminB2cMarginPage = require('./pages/admin-b2c-margin');
+const createAdminB2cReferralPage = require('./pages/admin-b2c-referral');
+const createAdminShoppingAddProductPage = require('./pages/admin-shopping-add-product');
+const createAdminShoppingShowProductsPage = require('./pages/admin-shopping-show-products');
+const { getB2cQuoteForUser, executeB2cWalletRecharge } = require('./lib/b2c-margin-service');
+const { ensureB2cReferralSchema, evaluateAndCreditReferralReward, getUserReferralSummary } = require('./lib/b2c-referral-service');
+const { ensureShoppingProductsSchema } = require('./lib/shopping-product-service');
 const {
   processPendingAutoSuccess,
   reconcileSupplierOrderCallback,
@@ -154,6 +161,9 @@ const { getCachedSetting, invalidateWebsiteSettingsCache } = require('./lib/webs
 const { getDefaultLogoSvg, getDefaultFaviconSvg, getDefaultDashboardBannerSvg } = require('./lib/default-brand-assets');
 const { redisService } = require('./lib/redis-service');
 const { hashApiToken, maskApiToken, generateRawApiToken } = require('./lib/api-token-utils');
+const { createUserOtpAuth } = require('./lib/user-otp-auth');
+const createUserRechargePage = require('./pages/user-recharge');
+const { renderUserSignupPageHtml } = require('./pages/user-signup-page');
 const { createMobileApi } = require('./lib/mobile-api');
 const { parseUserAgent, resolveLocation, resolveLocationAsync } = require('./lib/user-agent-parser');
 const createSystemChartPage = require('./pages/system-chart');
@@ -189,7 +199,7 @@ const {
   formatBulkPersonalizedText,
   sendDailyMorningNotifications,
 } = require('./lib/notification-service');
-const { fetchOperatorLookup, fetchEzytmRoffer } = require('./lib/plan-api-service');
+const { fetchOperatorLookup, fetchEzytmRoffer, fetchBrowsePlans, seedDefaultRechargePlans } = require('./lib/plan-api-service');
 const { escapeHtml } = require('./lib/page-utils');
 const { getClientIp } = require('./lib/client-ip');
 const baileysWhatsappService = require('./lib/baileys-whatsapp-service');
@@ -244,6 +254,7 @@ const db = createSupabaseDbPool();
 const supabase = createSupabaseClientInstance();
 
 const { sendUserDashboard } = createUserDashboardPage({ db, adminUiRoot: ADMIN_UI_ROOT });
+const { sendUserRechargePage } = createUserRechargePage({ db });
 const { sendUserPanelPage } = createUserPlaceholderPage({ db });
 const { sendUserRechargeReportPage } = createUserRechargeReportPage({ db, decryptMobile, formatMinorUnits });
 const { sendUserPendingRechargeReportPage } = createUserPendingRechargeReportPage({ db, decryptMobile, formatMinorUnits });
@@ -389,6 +400,25 @@ const {
   sendJson,
   httpError,
 });
+const {
+  sendAdminB2cMarginPage,
+  handleBulkSaveB2cDefaults,
+  handleSaveB2cRule,
+  handleToggleB2cRule,
+  handleDeleteB2cRule,
+  handlePreviewB2cRule,
+} = createAdminB2cMarginPage({ db, sendJson, httpError });
+const {
+  sendAdminB2cReferralPage,
+  handleSaveB2cReferralSettings,
+} = createAdminB2cReferralPage({ db, sendJson, httpError });
+const {
+  sendAdminAddProductPage,
+  handleSaveShoppingProduct,
+  handleToggleShoppingProduct,
+  handleDeleteShoppingProduct,
+} = createAdminShoppingAddProductPage({ db, sendJson, httpError });
+const { sendAdminShowProductsPage } = createAdminShoppingShowProductsPage({ db });
 const {
   sendAdminWebsitePage,
   handleSaveWebsiteContactSettings,
@@ -605,6 +635,31 @@ const { sendFrontLandingPage, getWebsiteSettings } = createFrontLandingPage({
   db,
   sendJson,
 });
+const { sendUserWhatsappOtp, verifyUserWhatsappOtp } = createUserOtpAuth({
+  db,
+  normalizeIndianMobile,
+  lookupMobile,
+  encryptMobile,
+  otpDigest,
+  constantTimeEqual,
+  allowRate,
+  clientAddress,
+  checkSameOrigin,
+  readJson,
+  sendJson,
+  httpError,
+  argon2,
+  crypto,
+  SESSION_DURATION_SECONDS,
+  sessionCookie,
+  sendNotificationEvent,
+  sendWhatsappNotification,
+  decryptServiceConfig,
+  baileysWhatsappService,
+  getClientIp,
+  parseUserAgent,
+  resolveLocationAsync,
+});
 const { sendUserSettingIpPage } = createUserSettingIpPage({ db, decryptMobile });
 const { sendUserSettingCallbackPage } = createUserSettingCallbackPage({ db, decryptMobile });
 const { sendSystemChartPage } = createSystemChartPage();
@@ -654,6 +709,8 @@ const DATABASE_SCHEMA = `
   ALTER TABLE users ADD COLUMN IF NOT EXISTS api_token_hash TEXT;
   ALTER TABLE users ADD COLUMN IF NOT EXISTS api_token_preview TEXT;
   ALTER TABLE users ADD COLUMN IF NOT EXISTS callback_url TEXT;
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS user_type TEXT DEFAULT 'API';
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS account_type TEXT DEFAULT 'P2P';
   CREATE UNIQUE INDEX IF NOT EXISTS users_api_token_unique ON users (api_token) WHERE api_token IS NOT NULL;
   CREATE UNIQUE INDEX IF NOT EXISTS users_api_token_hash_unique ON users (api_token_hash) WHERE api_token_hash IS NOT NULL;
   CREATE UNIQUE INDEX IF NOT EXISTS users_username_lower_unique ON users (lower(username));
@@ -837,6 +894,38 @@ const DATABASE_SCHEMA = `
   ALTER TABLE operator_definitions ADD COLUMN IF NOT EXISTS retail_status TEXT DEFAULT 'active';
   ALTER TABLE operator_definitions ADD COLUMN IF NOT EXISTS traffic_status TEXT DEFAULT 'START';
   CREATE UNIQUE INDEX IF NOT EXISTS operator_definitions_code_lower_unique ON operator_definitions (lower(operator_code));
+
+  CREATE TABLE IF NOT EXISTS recharge_plans (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    operator_name TEXT NOT NULL,
+    operator_code TEXT,
+    circle_name TEXT NOT NULL DEFAULT 'All',
+    category TEXT NOT NULL DEFAULT 'Popular',
+    amount_minor BIGINT NOT NULL CHECK (amount_minor > 0),
+    validity TEXT DEFAULT '',
+    data_benefit TEXT DEFAULT '',
+    description TEXT NOT NULL DEFAULT '',
+    is_active BOOLEAN NOT NULL DEFAULT true,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  );
+  CREATE INDEX IF NOT EXISTS recharge_plans_lookup_idx ON recharge_plans (lower(operator_name), lower(circle_name), is_active);
+
+  CREATE TABLE IF NOT EXISTS b2c_margin_rules (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    operator_id UUID REFERENCES operator_definitions(id) ON DELETE CASCADE,
+    operator_name TEXT NOT NULL,
+    service_type TEXT NOT NULL DEFAULT 'Mobile Recharge',
+    amounts_spec TEXT NOT NULL DEFAULT '',
+    margin_flat_minor BIGINT NOT NULL DEFAULT 0 CHECK (margin_flat_minor >= 0),
+    commission_percent NUMERIC(8,4) NOT NULL DEFAULT 0 CHECK (commission_percent >= 0 AND commission_percent <= 100),
+    cashback_flat_minor BIGINT NOT NULL DEFAULT 0 CHECK (cashback_flat_minor >= 0),
+    cashback_percent NUMERIC(8,4) NOT NULL DEFAULT 0 CHECK (cashback_percent >= 0 AND cashback_percent <= 100),
+    is_active BOOLEAN NOT NULL DEFAULT true,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  );
+  CREATE INDEX IF NOT EXISTS b2c_margin_rules_op_idx ON b2c_margin_rules (operator_id, is_active);
+  CREATE INDEX IF NOT EXISTS b2c_margin_rules_op_name_idx ON b2c_margin_rules (lower(operator_name), is_active);
 
   CREATE UNIQUE INDEX IF NOT EXISTS wallet_fund_requests_txn_hash_unique ON wallet_fund_requests (transaction_id_hash) WHERE transaction_id_hash IS NOT NULL;
 
@@ -1241,6 +1330,9 @@ async function initializeDatabase() {
   await applyStoredProcedureSecurityPatch();
   await bootstrapAdmin();
   await seedPlanApiConfig();
+  await seedDefaultRechargePlans(db).catch((err) => console.warn('[Recharge Plans Seed Warning]', err.message));
+  await ensureB2cReferralSchema(db).catch((err) => console.warn('[B2C Referral Init Warning]', err.message));
+  await ensureShoppingProductsSchema(db).catch((err) => console.warn('[Shopping Schema Init Warning]', err.message));
 }
 
 async function migratePlaintextApiTokens() {
@@ -2051,8 +2143,8 @@ async function registerUser(request, response) {
     });
 
     const created = await client.query(
-      `INSERT INTO users (username, name, business_name, email, phone_ciphertext, phone_lookup_hash, address, pincode, state, city, password_hash, role, status)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'user', 'active') RETURNING id`,
+      `INSERT INTO users (username, name, business_name, email, phone_ciphertext, phone_lookup_hash, address, pincode, state, city, password_hash, role, user_type, account_type, status)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'user', 'USER', 'P2P', 'active') RETURNING id`,
       [userId, businessName, businessName, email, encryptMobile(mobile), phoneHash, address, pincode, state, city, passwordHash],
     );
 
@@ -2149,10 +2241,10 @@ async function registerUser(request, response) {
 
   sendJson(response, 201, {
     ok: true,
-    message: 'Account created successfully! Your User ID and password have been sent to your WhatsApp and Email.',
+    message: 'Account created successfully!',
     userId: credentials.userId,
     companyName: credentials.businessName,
-    redirect: '/admin/login?userId=' + encodeURIComponent(credentials.userId),
+    redirect: '/recharge',
   });
 }
 
@@ -2171,7 +2263,8 @@ function readSessionToken(request, cookieName = SESSION_COOKIE) {
 
 const SESSION_CACHE = new Map();
 const SESSION_CACHE_TTL_MS = 10_000; // 10 seconds in-memory cache
-const INACTIVITY_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes auto-logout on inactivity
+const INACTIVITY_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes auto-logout on inactivity (Admin / API User)
+const USER_INACTIVITY_TIMEOUT_MS = 15 * 60 * 1000; // 15 minutes auto-logout on inactivity (Website OTP USER)
 const SESSION_TOUCH_THROTTLE = new Map();
 const PENDING_WINDOW_CLOSE_TIMERS = new Map();
 
@@ -2194,7 +2287,9 @@ function cancelPendingWindowClose(tokenHash) {
 function getCachedSession(key) {
   const item = SESSION_CACHE.get(key);
   if (item && Date.now() - item.cachedAt < SESSION_CACHE_TTL_MS) {
-    if (item.lastActivityMs && Date.now() - item.lastActivityMs > INACTIVITY_TIMEOUT_MS) {
+    const isConsumerUser = item.session && String(item.session.userType || '').toUpperCase() === 'USER' && item.session.role !== 'admin';
+    const idleLimitMs = isConsumerUser ? USER_INACTIVITY_TIMEOUT_MS : INACTIVITY_TIMEOUT_MS;
+    if (item.lastActivityMs && Date.now() - item.lastActivityMs > idleLimitMs) {
       SESSION_CACHE.delete(key);
       return null;
     }
@@ -2240,13 +2335,17 @@ function touchSessionActivityInDb(tokenHash, isActiveUserAction = true, forceCle
 
 async function resolveValidatedSessionRow(tokenHash, cacheKey, requireAdmin = false, options = {}) {
   const querySql = requireAdmin
-    ? `SELECT u.id, u.username, u.name, u.role, s.impersonated_by, s.last_activity_at, s.closing_at,
+    ? `SELECT u.id, u.username, u.name, u.role, COALESCE(u.user_type, 'API') AS user_type, s.impersonated_by, s.last_activity_at, s.closing_at,
               (COALESCE(s.last_activity_at, s.created_at) <= now() - interval '30 minutes') AS is_idle_expired
        FROM user_sessions s
        JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now() AND u.status = 'active' AND u.deleted_at IS NULL AND u.role = 'admin'`
-    : `SELECT u.id, u.username, u.name, u.role, s.impersonated_by, s.last_activity_at, s.closing_at,
-              (COALESCE(s.last_activity_at, s.created_at) <= now() - interval '30 minutes') AS is_idle_expired
+    : `SELECT u.id, u.username, u.name, u.role, COALESCE(u.user_type, 'API') AS user_type, s.impersonated_by, s.last_activity_at, s.closing_at,
+              CASE
+                WHEN COALESCE(u.user_type, 'API') = 'USER' AND u.role <> 'admin'
+                  THEN (COALESCE(s.last_activity_at, s.created_at) <= now() - interval '15 minutes')
+                ELSE (COALESCE(s.last_activity_at, s.created_at) <= now() - interval '30 minutes')
+              END AS is_idle_expired
        FROM user_sessions s
        JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now() AND (u.status = 'active' OR s.impersonated_by IS NOT NULL) AND u.deleted_at IS NULL`;
@@ -2256,14 +2355,17 @@ async function resolveValidatedSessionRow(tokenHash, cacheKey, requireAdmin = fa
   if (!row) return null;
 
   if (row.is_idle_expired === true) {
+    const idleReason = (String(row.user_type || 'API').trim().toUpperCase() === 'USER' && row.role !== 'admin')
+      ? 'inactivity_15m'
+      : 'inactivity_30m';
     invalidateSessionCache(cacheKey);
     await db.query(
-      "UPDATE user_sessions SET revoked_at = now(), logout_reason = 'inactivity_30m' WHERE token_hash = $1 AND revoked_at IS NULL",
-      [tokenHash],
+      'UPDATE user_sessions SET revoked_at = now(), logout_reason = $2 WHERE token_hash = $1 AND revoked_at IS NULL',
+      [tokenHash, idleReason],
     ).catch(() => {});
     await db.query(
-      "UPDATE user_login_logs SET logout_at = now(), logout_reason = 'inactivity_30m' WHERE session_token_hash = $1 AND logout_at IS NULL",
-      [tokenHash],
+      'UPDATE user_login_logs SET logout_at = now(), logout_reason = $2 WHERE session_token_hash = $1 AND logout_at IS NULL',
+      [tokenHash, idleReason],
     ).catch(() => {});
     return null;
   }
@@ -2273,6 +2375,7 @@ async function resolveValidatedSessionRow(tokenHash, cacheKey, requireAdmin = fa
     username: row.username,
     name: row.name,
     role: row.role,
+    userType: String(row.user_type || 'API').trim().toUpperCase(),
     impersonated_by: row.impersonated_by,
   };
   const touchActivity = options.touchActivity !== false;
@@ -2346,7 +2449,7 @@ async function loginUser(request, response) {
   if (userId.length > 80 || password.length > 256) throw httpError('Invalid user ID or password.', 401);
 
   const result = await db.query(
-    'SELECT id, username, name, role, city, state, password_hash FROM users WHERE lower(username) = lower($1) AND status = \'active\' AND deleted_at IS NULL',
+    "SELECT id, username, name, role, COALESCE(user_type, 'API') AS user_type, city, state, password_hash FROM users WHERE lower(username) = lower($1) AND status = 'active' AND deleted_at IS NULL",
     [userId],
   );
   const user = result.rows[0];
@@ -2558,10 +2661,15 @@ async function loginUser(request, response) {
     cookieHeaders.push(adminSessionCookie(token, SESSION_DURATION_SECONDS));
   }
 
+  const normalizedUserType = String(user.user_type || 'API').trim().toUpperCase();
+  const userHomeRedirect = user.role === 'admin'
+    ? '/admin/'
+    : (normalizedUserType === 'USER' ? '/?service=mobile' : '/dashboard');
+
   const responsePayload = {
     message: 'Login successful.',
-    redirect: user.role === 'admin' ? '/admin/' : '/dashboard',
-    user: { userId: user.username, name: user.name, role: user.role },
+    redirect: userHomeRedirect,
+    user: { userId: user.username, name: user.name, role: user.role, userType: normalizedUserType },
   };
   if (portal === 'mobile' && user.role !== 'admin') {
     responsePayload.token = token;
@@ -2574,7 +2682,7 @@ async function logoutUser(request, response) {
   checkSameOrigin(request);
   const input = await readJson(request).catch(() => ({}));
   const rawReason = String(input?.reason || 'manual').trim().toLowerCase();
-  const reason = ['manual', 'inactivity_30m', 'browser_closed'].includes(rawReason) ? rawReason : 'manual';
+  const reason = ['manual', 'inactivity_15m', 'inactivity_30m', 'browser_closed'].includes(rawReason) ? rawReason : 'manual';
   const token = readSessionToken(request);
   const adminToken = readSessionToken(request, ADMIN_SESSION_COOKIE);
   let sessionRole = null;
@@ -2605,12 +2713,72 @@ async function logoutUser(request, response) {
     });
     return;
   }
-  const redirectTarget = sessionRole === 'admin' ? '/admin/login' : '/';
+  const redirectTarget = sessionRole === 'admin'
+    ? '/admin/login'
+    : (reason === 'inactivity_15m' ? '/?reason=inactivity_15m' : '/');
   sendJson(response, 200, { message: 'Logged out successfully.', redirect: redirectTarget }, {
     'set-cookie': [
       sessionCookie('', 0),
       adminSessionCookie('', 0),
     ],
+  });
+}
+
+async function handlePublicOperatorLookup(request, response, input = {}) {
+  const mobile = String(input.mobile || '').trim();
+  const digits = mobile.replace(/\D/g, '').slice(-10);
+  if (!digits || digits.length < 10) {
+    throw httpError('10-digit mobile number is required.', 400);
+  }
+  const session = await getSession(request).catch(() => null);
+  const isAdminCaller = Boolean(session && session.role === 'admin');
+  try {
+    const lookup = await fetchOperatorLookup({
+      db,
+      decryptServiceConfig,
+      mobile: digits,
+    });
+    if (lookup && lookup.ok) {
+      sendJson(response, 200, {
+        ok: true,
+        mobile: lookup.mobile || digits,
+        operator: lookup.operator || '',
+        circle: lookup.circle || 'All',
+        operatorCode: lookup.operatorCode || '',
+        circleCode: lookup.circleCode || '',
+        matchedOperator: lookup.matchedOperator || null,
+      });
+      return;
+    }
+    if (lookup && lookup.message) {
+      console.warn('[Operator Lookup Fallback]', lookup.message);
+    }
+    if (isAdminCaller && lookup) {
+      sendJson(response, 200, lookup);
+      return;
+    }
+  } catch (lookupErr) {
+    console.warn('[Operator Lookup Warning]', lookupErr.message);
+    if (isAdminCaller) {
+      sendJson(response, 200, {
+        ok: false,
+        mobile: digits,
+        operator: '',
+        circle: '',
+        message: lookupErr.message || 'Plan API is not configured in Admin yet.',
+        matchedOperator: null,
+      });
+      return;
+    }
+  }
+  sendJson(response, 200, {
+    ok: false,
+    mobile: digits,
+    operator: '',
+    circle: '',
+    status: 'FALLBACK',
+    message: 'Auto-detect unavailable right now. Please select Operator & Circle manually.',
+    matchedOperator: null,
   });
 }
 
@@ -3088,6 +3256,16 @@ async function decideFundRequest(request, response, requestId) {
       [admin.id, `fund_request_${newStatus}`, 'wallet_fund_request', fundRequest.id, { amountMinor: fundRequest.amount_minor, userId: fundRequest.user_id }],
     );
     await client.query('COMMIT');
+
+    if (input.action === 'approve') {
+      await evaluateAndCreditReferralReward({
+        db,
+        refereeUserId: fundRequest.user_id,
+        eventType: 'wallet_load',
+        serviceCategory: 'wallet_load',
+        amountMinor: BigInt(fundRequest.amount_minor || 0),
+      }).catch(() => {});
+    }
 
     // Send wallet_approved_rejected_user notification (WhatsApp & Email)
     try {
@@ -3869,11 +4047,12 @@ async function handleSwitchToUser(request, response, userId) {
   }
 
   const userRes = await db.query(
-    `SELECT id, username, name, role, status FROM users WHERE id = $1 AND role = 'user' AND deleted_at IS NULL`,
+    `SELECT id, username, name, role, COALESCE(user_type, 'API') AS user_type, status FROM users WHERE id = $1 AND role = 'user' AND deleted_at IS NULL`,
     [userId],
   );
   if (!userRes.rowCount) throw httpError('User not found.', 404);
   const targetUser = userRes.rows[0];
+  const switchTargetUrl = String(targetUser.user_type || 'API').trim().toUpperCase() === 'USER' ? '/?service=mobile' : '/dashboard';
 
   const userToken = crypto.randomBytes(32).toString('base64url');
   const userTokenHash = crypto.createHash('sha256').update(userToken).digest();
@@ -3906,14 +4085,14 @@ async function handleSwitchToUser(request, response, userId) {
     sendJson(response, 200, {
       ok: true,
       message: `Switched to user ${targetUser.username}`,
-      redirect: '/dashboard',
-      user: { id: targetUser.id, username: targetUser.username, name: targetUser.name },
+      redirect: switchTargetUrl,
+      user: { id: targetUser.id, username: targetUser.username, name: targetUser.name, userType: targetUser.user_type || 'API' },
     }, { 'set-cookie': cookies });
     return;
   }
 
   response.writeHead(302, {
-    location: '/dashboard',
+    location: switchTargetUrl,
     'set-cookie': cookies,
   });
   response.end();
@@ -4449,7 +4628,13 @@ const AUTH_CLIENT_JS = `
 
     const redirectToPortalLogin = () => {
       const isAdminArea = currPath.startsWith('/admin');
-      location.replace(isAdminArea ? '/admin/login?reason=timeout' : '/login?reason=timeout');
+      if (isAdminArea) {
+        location.replace('/admin/login?reason=timeout');
+      } else if (currPath.startsWith('/recharge')) {
+        location.replace('/signup?reason=timeout');
+      } else {
+        location.replace('/login?reason=timeout');
+      }
     };
 
     const isAdminArea = currPath.startsWith('/admin');
@@ -4598,6 +4783,10 @@ async function handleRequest(request, response) {
         sendJson(response, 401, { error: 'Login required' });
         return;
       }
+      if (session.userType === 'USER') {
+        sendJson(response, 403, { error: 'API credentials are only available for API User accounts.' });
+        return;
+      }
       await handleGetCredentials(request, response, session);
       return;
     }
@@ -4671,7 +4860,8 @@ async function handleRequest(request, response) {
         if (url.pathname.startsWith('/about')) activePage = 'about';
         else if (url.pathname.startsWith('/contact')) activePage = 'contact';
         else if (url.pathname.startsWith('/terms')) activePage = 'terms';
-        await sendFrontLandingPage(request, response, activePage);
+        const session = await getSession(request).catch(() => null);
+        await sendFrontLandingPage(request, response, activePage, session, url.searchParams);
         statusCode = 200;
         return;
       }
@@ -5060,10 +5250,52 @@ async function handleRequest(request, response) {
         response.end();
         return;
       }
-      if (url.pathname === '/signup' || url.pathname === '/register') {
+      if (url.pathname === '/signup' || url.pathname === '/register' || url.pathname === '/admin/register' || url.pathname === '/admin/signup') {
+        const session = await getSession(request).catch(() => null);
+        if (session) {
+          statusCode = 302;
+          const target = session.role === 'admin'
+            ? '/admin/'
+            : (session.userType === 'USER' ? '/?service=mobile' : '/dashboard');
+          response.writeHead(statusCode, { location: target });
+          response.end();
+          return;
+        }
+        const ws = await getWebsiteSettings().catch(() => ({ websiteName: 'Easy Recharge Solution' }));
+        const signupHtml = renderUserSignupPageHtml({ websiteName: ws?.websiteName || 'Easy Recharge Solution' });
+        statusCode = 200;
+        response.writeHead(statusCode, {
+          'content-type': 'text/html; charset=utf-8',
+          'cache-control': 'no-store',
+          'x-content-type-options': 'nosniff',
+          'x-frame-options': 'DENY',
+          'referrer-policy': 'no-referrer',
+        });
+        response.end(signupHtml);
+        return;
+      }
+      if (url.pathname === '/recharge') {
+        const session = await getSession(request);
+        if (!session) {
+          statusCode = 302;
+          response.writeHead(statusCode, { location: '/signup' });
+          response.end();
+          return;
+        }
+        if (session.role === 'admin') {
+          statusCode = 302;
+          response.writeHead(statusCode, { location: '/admin/' });
+          response.end();
+          return;
+        }
+        if (session.userType !== 'USER') {
+          statusCode = 302;
+          response.writeHead(statusCode, { location: '/dashboard' });
+          response.end();
+          return;
+        }
         statusCode = 302;
-        const query = url.search || '';
-        response.writeHead(statusCode, { location: '/admin/register' + query });
+        response.writeHead(statusCode, { location: '/?service=mobile' });
         response.end();
         return;
       }
@@ -5089,6 +5321,12 @@ async function handleRequest(request, response) {
           response.end();
           return;
         }
+        if (session.userType === 'USER') {
+          statusCode = 302;
+          response.writeHead(statusCode, { location: '/?service=mobile' });
+          response.end();
+          return;
+        }
         await sendUserDashboard(session, response);
         statusCode = 200;
         return;
@@ -5106,6 +5344,12 @@ async function handleRequest(request, response) {
         if (session.role !== 'user') {
           statusCode = 302;
           response.writeHead(statusCode, { location: '/admin/' });
+          response.end();
+          return;
+        }
+        if (session.userType === 'USER') {
+          statusCode = 302;
+          response.writeHead(statusCode, { location: '/?service=mobile' });
           response.end();
           return;
         }
@@ -5186,6 +5430,12 @@ async function handleRequest(request, response) {
           response.end();
           return;
         }
+        if (session.userType === 'USER') {
+          statusCode = 302;
+          response.writeHead(statusCode, { location: '/?service=mobile' });
+          response.end();
+          return;
+        }
         await sendUserPaymentRequestPage(session, response, url.searchParams);
         statusCode = 200;
         return;
@@ -5245,6 +5495,12 @@ async function handleRequest(request, response) {
         '/admin/extra/send-bulk-email',
         '/admin/extra/send-bulk-whatsapp',
         '/admin/extra/message-logs',
+        '/admin/b2c-setting/margin',
+        '/admin/b2c-setting/referral',
+        '/admin/b2c-setting/referal',
+        '/admin/shopping',
+        '/admin/shopping/add-product',
+        '/admin/shopping/show-products',
       ]);
       const isCustomBuiltAdminRoute = customBuiltAdminRoutes.has(url.pathname);
       const adminMenuPage = (isAdminDashboardRoute || isCustomBuiltAdminRoute) ? null : ADMIN_PANEL_PAGES.get(url.pathname);
@@ -5258,7 +5514,7 @@ async function handleRequest(request, response) {
         }
         if (session.role !== 'admin') {
           statusCode = 302;
-          response.writeHead(statusCode, { location: '/dashboard' });
+          response.writeHead(statusCode, { location: session.userType === 'USER' ? '/recharge' : '/dashboard' });
           response.end();
           return;
         }
@@ -5601,6 +5857,68 @@ async function handleRequest(request, response) {
         statusCode = 200;
         return;
       }
+      if (url.pathname === '/admin/b2c-setting/margin') {
+        const admin = await getSession(request);
+        if (!admin) throw httpError('login required', 401);
+        if (admin.role !== 'admin') throw httpError('admin access required', 403);
+        await sendAdminB2cMarginPage(admin, response, url.searchParams);
+        statusCode = 200;
+        return;
+      }
+      const prodImgMatch = url.pathname.match(/^\/api\/shopping\/product-image\/([0-9a-f-]{36})$/i);
+      if (prodImgMatch) {
+        const imgRes = await db.query(
+          'SELECT primary_image_data, primary_image_mime FROM shopping_products WHERE id = $1 AND deleted_at IS NULL LIMIT 1',
+          [prodImgMatch[1]],
+        ).catch(() => ({ rowCount: 0, rows: [] }));
+        const imgRow = imgRes.rows[0];
+        if (!imgRow || !imgRow.primary_image_data) {
+          statusCode = 404;
+          response.writeHead(404);
+          response.end();
+          return;
+        }
+        statusCode = 200;
+        response.writeHead(200, {
+          'content-type': imgRow.primary_image_mime || 'image/png',
+          'cache-control': 'public, max-age=3600',
+          'x-content-type-options': 'nosniff',
+        });
+        response.end(imgRow.primary_image_data);
+        return;
+      }
+      if (url.pathname === '/admin/shopping' || url.pathname === '/admin/shopping/add-product') {
+        const admin = await getSession(request);
+        if (!admin) throw httpError('login required', 401);
+        if (admin.role !== 'admin') throw httpError('admin access required', 403);
+        await sendAdminAddProductPage(admin, response, url.searchParams);
+        statusCode = 200;
+        return;
+      }
+      if (url.pathname === '/admin/shopping/show-products') {
+        const admin = await getSession(request);
+        if (!admin) throw httpError('login required', 401);
+        if (admin.role !== 'admin') throw httpError('admin access required', 403);
+        await sendAdminShowProductsPage(admin, response, url.searchParams);
+        statusCode = 200;
+        return;
+      }
+      if (url.pathname === '/admin/b2c-setting/referral' || url.pathname === '/admin/b2c-setting/referal') {
+        const admin = await getSession(request);
+        if (!admin) throw httpError('login required', 401);
+        if (admin.role !== 'admin') throw httpError('admin access required', 403);
+        await sendAdminB2cReferralPage(admin, response);
+        statusCode = 200;
+        return;
+      }
+      if (url.pathname === '/api/admin/b2c-setting/margin/preview') {
+        const admin = await getSession(request);
+        if (!admin) throw httpError('login required', 401);
+        if (admin.role !== 'admin') throw httpError('admin access required', 403);
+        await handlePreviewB2cRule(request, response, url.searchParams);
+        statusCode = 200;
+        return;
+      }
       if (url.pathname === '/admin/settings/general') {
         const admin = await getSession(request);
         if (!admin) throw httpError('login required', 401);
@@ -5719,15 +6037,103 @@ async function handleRequest(request, response) {
       }
       if (url.pathname === '/api/recharge/operator-lookup' || url.pathname === '/api/operator/lookup') {
         const mobile = String(url.searchParams.get('mobile') || url.searchParams.get('number') || '').trim();
-        if (!mobile || mobile.replace(/\D/g, '').length < 10) {
-          throw httpError('10-digit mobile number is required.', 400);
-        }
-        const lookup = await fetchOperatorLookup({
+        await handlePublicOperatorLookup(request, response, { mobile });
+        statusCode = 200;
+        return;
+      }
+      if (url.pathname === '/api/recharge/browse-plans') {
+        const session = await getSession(request);
+        if (!session) throw httpError('Login required.', 401);
+        const operatorName = String(url.searchParams.get('operator') || '').trim();
+        const operatorCode = String(url.searchParams.get('operatorCode') || '').trim();
+        const circleName = String(url.searchParams.get('circle') || 'All').trim();
+        const plansResult = await fetchBrowsePlans({
           db,
           decryptServiceConfig,
-          mobile,
+          operatorName,
+          operatorCode,
+          circleName,
         });
-        sendJson(response, 200, lookup);
+        sendJson(response, 200, plansResult);
+        statusCode = 200;
+        return;
+      }
+      if (url.pathname === '/api/user/referral-summary') {
+        const session = await getSession(request);
+        if (!session) throw httpError('Login required.', 401);
+        const summary = await getUserReferralSummary(db, session.id);
+        sendJson(response, 200, { ok: true, ...summary });
+        statusCode = 200;
+        return;
+      }
+      if (url.pathname === '/api/referral/validate') {
+        const code = String(url.searchParams.get('code') || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+        if (!code || code.length < 4) {
+          sendJson(response, 200, { ok: false, valid: false });
+          statusCode = 200;
+          return;
+        }
+        const rRes = await db.query(
+          "SELECT name, referral_code FROM users WHERE upper(referral_code) = $1 AND deleted_at IS NULL AND status = 'active' LIMIT 1",
+          [code],
+        ).catch(() => ({ rowCount: 0, rows: [] }));
+        sendJson(response, 200, {
+          ok: true,
+          valid: rRes.rowCount > 0,
+          referralCode: rRes.rows[0]?.referral_code || '',
+          referrerName: rRes.rows[0]?.name || '',
+        });
+        statusCode = 200;
+        return;
+      }
+      if (url.pathname === '/api/recharge/payment-options') {
+        const session = await getSession(request);
+        if (!session) throw httpError('Login required.', 401);
+        const amountRupees = Number(url.searchParams.get('amount') || 0);
+        const operatorName = String(url.searchParams.get('operator') || '').trim();
+        const operatorCode = String(url.searchParams.get('operatorCode') || '').trim();
+        const quote = await getB2cQuoteForUser({
+          db,
+          userId: session.id,
+          operatorName,
+          operatorCode,
+          amountRupees,
+        });
+        const bd = quote.breakdown;
+        const amountMinor = BigInt(bd.rechargeValueMinor || 0);
+        const payableMinor = BigInt(bd.payableMinor || 0);
+        const walletRes = await db.query(
+          "SELECT balance_minor FROM wallets WHERE user_id = $1 AND currency = 'INR' LIMIT 1",
+          [session.id],
+        ).catch(() => ({ rows: [] }));
+        const balanceMinor = BigInt(walletRes.rows[0]?.balance_minor || 0);
+        const gwRes = await db.query(
+          "SELECT service_key, is_enabled FROM admin_service_settings WHERE service_key IN ('payment_gateway', 'razorpay', 'cashfree', 'payu') AND is_enabled = true LIMIT 1",
+        ).catch(() => ({ rowCount: 0, rows: [] }));
+        const canPayByWallet = payableMinor > 0n && balanceMinor >= payableMinor;
+        const shortfallMinor = payableMinor > balanceMinor ? (payableMinor - balanceMinor) : 0n;
+        sendJson(response, 200, {
+          ok: true,
+          walletBalanceMinor: balanceMinor.toString(),
+          walletBalanceFormatted: formatMinorUnits(balanceMinor),
+          amountMinor: amountMinor.toString(),
+          amountFormatted: formatMinorUnits(amountMinor),
+          payableMinor: payableMinor.toString(),
+          payableFormatted: bd.payableFormatted,
+          rechargeValueFormatted: bd.rechargeValueFormatted,
+          marginFormatted: bd.marginFormatted,
+          commissionPercent: bd.commissionPercent,
+          commissionFormatted: bd.commissionFormatted,
+          totalInstantDiscountFormatted: bd.totalInstantDiscountFormatted,
+          cashbackFlatFormatted: bd.cashbackFlatFormatted,
+          cashbackPercent: bd.cashbackPercent,
+          cashbackFormatted: bd.cashbackFormatted,
+          matchedAmountLabel: bd.matchedAmountLabel,
+          isB2cUser: quote.isB2cUser,
+          canPayByWallet,
+          shortfallFormatted: formatMinorUnits(shortfallMinor),
+          paymentGatewayConfigured: gwRes.rowCount > 0,
+        });
         statusCode = 200;
         return;
       }
@@ -5905,7 +6311,9 @@ async function handleRequest(request, response) {
         const session = await getSession(request);
         if (!session) throw httpError('Login required.', 401);
         statusCode = 200;
-        sendJson(response, statusCode, { user: { userId: session.username, name: session.name, role: session.role } });
+        sendJson(response, statusCode, {
+          user: { userId: session.username, name: session.name, role: session.role, userType: session.userType || 'API' },
+        });
         return;
       }
 
@@ -5928,7 +6336,7 @@ async function handleRequest(request, response) {
         }
         if (session.role !== 'admin') {
           statusCode = 302;
-          response.writeHead(statusCode, { location: '/dashboard' });
+          response.writeHead(statusCode, { location: session.userType === 'USER' ? '/recharge' : '/dashboard' });
           response.end();
           return;
         }
@@ -6995,6 +7403,74 @@ async function handleRequest(request, response) {
         return;
       }
 
+      if (url.pathname === '/api/admin/shopping/products/save' && request.method === 'POST') {
+        checkSameOrigin(request);
+        const admin = await getSession(request);
+        if (!admin) throw httpError('login required', 401);
+        if (admin.role !== 'admin') throw httpError('admin access required', 403);
+        const input = await readJson(request);
+        await handleSaveShoppingProduct(request, response, admin, input);
+        statusCode = response.statusCode || 200;
+        return;
+      }
+      const shoppingProdActionMatch = url.pathname.match(/^\/api\/admin\/shopping\/products\/([0-9a-f-]{36})\/(toggle|delete)$/i);
+      if (shoppingProdActionMatch && request.method === 'POST') {
+        checkSameOrigin(request);
+        const admin = await getSession(request);
+        if (!admin) throw httpError('login required', 401);
+        if (admin.role !== 'admin') throw httpError('admin access required', 403);
+        if (shoppingProdActionMatch[2] === 'toggle') {
+          await handleToggleShoppingProduct(request, response, shoppingProdActionMatch[1]);
+        } else {
+          await handleDeleteShoppingProduct(request, response, shoppingProdActionMatch[1]);
+        }
+        statusCode = 200;
+        return;
+      }
+      if (url.pathname === '/api/admin/b2c-setting/referral/save' && request.method === 'POST') {
+        checkSameOrigin(request);
+        const admin = await getSession(request);
+        if (!admin) throw httpError('login required', 401);
+        if (admin.role !== 'admin') throw httpError('admin access required', 403);
+        const input = await readJson(request);
+        await handleSaveB2cReferralSettings(request, response, input);
+        statusCode = 200;
+        return;
+      }
+      if (url.pathname === '/api/admin/b2c-setting/margin/bulk-save' && request.method === 'POST') {
+        checkSameOrigin(request);
+        const admin = await getSession(request);
+        if (!admin) throw httpError('login required', 401);
+        if (admin.role !== 'admin') throw httpError('admin access required', 403);
+        const input = await readJson(request);
+        await handleBulkSaveB2cDefaults(request, response, input);
+        statusCode = 200;
+        return;
+      }
+      if (url.pathname === '/api/admin/b2c-setting/margin/save-rule' && request.method === 'POST') {
+        checkSameOrigin(request);
+        const admin = await getSession(request);
+        if (!admin) throw httpError('login required', 401);
+        if (admin.role !== 'admin') throw httpError('admin access required', 403);
+        const input = await readJson(request);
+        await handleSaveB2cRule(request, response, input);
+        statusCode = 200;
+        return;
+      }
+      const b2cRuleActionMatch = url.pathname.match(/^\/api\/admin\/b2c-setting\/margin\/([0-9a-f-]{36})\/(toggle|delete)$/i);
+      if (b2cRuleActionMatch && request.method === 'POST') {
+        checkSameOrigin(request);
+        const admin = await getSession(request);
+        if (!admin) throw httpError('login required', 401);
+        if (admin.role !== 'admin') throw httpError('admin access required', 403);
+        if (b2cRuleActionMatch[2] === 'toggle') {
+          await handleToggleB2cRule(request, response, b2cRuleActionMatch[1]);
+        } else {
+          await handleDeleteB2cRule(request, response, b2cRuleActionMatch[1]);
+        }
+        statusCode = 200;
+        return;
+      }
       const adminUserMarginSaveMatch = url.pathname.match(/^\/api\/admin\/users\/([0-9a-f-]{36})\/margins$/i);
       if (adminUserMarginSaveMatch && request.method === 'POST') {
         checkSameOrigin(request);
@@ -7269,6 +7745,15 @@ async function handleRequest(request, response) {
           );
 
           await client.query('COMMIT');
+          if (actionType === 'credit') {
+            await evaluateAndCreditReferralReward({
+              db,
+              refereeUserId: targetUser.id,
+              eventType: 'wallet_load',
+              serviceCategory: 'wallet_load',
+              amountMinor: BigInt(amountMinor || 0),
+            }).catch(() => {});
+          }
           try {
             let mobile = '';
             if (targetUser.phone_ciphertext && typeof decryptMobile === 'function') {
@@ -7309,11 +7794,17 @@ async function handleRequest(request, response) {
         }
       }
 
+      if (url.pathname.startsWith('/api/user/')) {
+        const apiUserSession = await getSession(request);
+        if (apiUserSession && apiUserSession.userType === 'USER') {
+          throw httpError('API user access required.', 403);
+        }
+      }
       if (url.pathname === '/api/user/api-configurations/generate-token' && request.method === 'POST') {
         checkSameOrigin(request);
         const session = await getSession(request);
         if (!session) throw httpError('login required', 401);
-        if (session.role !== 'user') throw httpError('user access required', 403);
+        if (session.role !== 'user' || session.userType === 'USER') throw httpError('API user access required', 403);
         await handleGenerateApiTokenEndpoint(request, response);
         statusCode = response.statusCode || 200;
         return;
@@ -7322,7 +7813,7 @@ async function handleRequest(request, response) {
         checkSameOrigin(request);
         const session = await getSession(request);
         if (!session) throw httpError('login required', 401);
-        if (session.role !== 'user') throw httpError('user access required', 403);
+        if (session.role !== 'user' || session.userType === 'USER') throw httpError('API user access required', 403);
         const input = await readJson(request);
         await handleSaveUserApiConfigurations(request, response, session, input);
         statusCode = response.statusCode || 200;
@@ -7332,7 +7823,7 @@ async function handleRequest(request, response) {
         checkSameOrigin(request);
         const session = await getSession(request);
         if (!session) throw httpError('login required', 401);
-        if (session.role !== 'user') throw httpError('user access required', 403);
+        if (session.role !== 'user' || session.userType === 'USER') throw httpError('API user access required', 403);
         const input = await readJson(request);
         await handleSaveUserProfile(request, response, session, input);
         statusCode = response.statusCode || 200;
@@ -7342,7 +7833,7 @@ async function handleRequest(request, response) {
         checkSameOrigin(request);
         const session = await getSession(request);
         if (!session) throw httpError('login required', 401);
-        if (session.role !== 'user') throw httpError('user access required', 403);
+        if (session.role !== 'user' || session.userType === 'USER') throw httpError('API user access required', 403);
         const input = await readJson(request);
         await handleSaveUserNotifications(request, response, session, input);
         statusCode = response.statusCode || 200;
@@ -7352,7 +7843,7 @@ async function handleRequest(request, response) {
         checkSameOrigin(request);
         const session = await getSession(request);
         if (!session) throw httpError('login required', 401);
-        if (session.role !== 'user') throw httpError('user access required', 403);
+        if (session.role !== 'user' || session.userType === 'USER') throw httpError('API user access required', 403);
         const input = await readJson(request);
         await handleUserChangePassword(request, response, session, input);
         statusCode = response.statusCode || 200;
@@ -7890,16 +8381,8 @@ async function handleRequest(request, response) {
 
       if (url.pathname === '/api/recharge/operator-lookup' || url.pathname === '/api/operator/lookup') {
         const input = await readJson(request).catch(() => ({}));
-        const mobile = String(input.mobile || input.number || url.searchParams.get('mobile') || '').trim();
-        if (!mobile || mobile.replace(/\D/g, '').length < 10) {
-          throw httpError('10-digit mobile number is required.', 400);
-        }
-        const lookup = await fetchOperatorLookup({
-          db,
-          decryptServiceConfig,
-          mobile,
-        });
-        sendJson(response, 200, lookup);
+        const mobile = String(input.mobile || input.number || url.searchParams.get('mobile') || url.searchParams.get('number') || '').trim();
+        await handlePublicOperatorLookup(request, response, { mobile });
         statusCode = 200;
         return;
       }
@@ -7929,6 +8412,39 @@ async function handleRequest(request, response) {
         });
         sendJson(response, 200, rofferResult);
         statusCode = 200;
+        return;
+      }
+      if (url.pathname === '/api/recharge/user-pay-wallet' && request.method === 'POST') {
+        checkSameOrigin(request);
+        const session = await getSession(request);
+        if (!session) throw httpError('Login required.', 401);
+        const input = await readJson(request);
+        const result = await executeB2cWalletRecharge({
+          db,
+          userId: session.id,
+          serviceSlug: String(input.serviceSlug || 'mobile').trim(),
+          number: String(input.number || '').trim(),
+          operatorName: String(input.operator || '').trim(),
+          operatorCode: String(input.operatorCode || '').trim(),
+          circle: String(input.circle || 'All').trim(),
+          amountRupees: Number(input.amount || 0),
+          encryptMobile,
+          forwardRechargeToAdmin,
+          getGeneralSettings,
+          httpError,
+        });
+        sendJson(response, result.ok ? 200 : 400, result);
+        statusCode = result.ok ? 200 : 400;
+        return;
+      }
+      if (url.pathname === '/api/auth/user-otp/send' || url.pathname === '/api/auth/user-signup-otp') {
+        await sendUserWhatsappOtp(request, response);
+        statusCode = response.statusCode || 200;
+        return;
+      }
+      if (url.pathname === '/api/auth/user-otp/verify' || url.pathname === '/api/auth/user-signup-verify') {
+        await verifyUserWhatsappOtp(request, response);
+        statusCode = response.statusCode || 200;
         return;
       }
       if (url.pathname === '/api/auth/otp' || url.pathname === '/api/auth/otp/whatsapp') {

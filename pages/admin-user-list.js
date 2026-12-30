@@ -10,6 +10,8 @@ module.exports = function createAdminUserListPage({ db, formatMinorUnits, decryp
     const basePath = deletedOnly ? '/admin/users/deleted' : '/admin/users/list';
     // Keep the list usable during a rolling local restart when the app code is newer than its database.
     await db.query(`
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS user_type TEXT DEFAULT 'API';
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS account_type TEXT DEFAULT 'P2P';
       ALTER TABLE users ADD COLUMN IF NOT EXISTS address TEXT;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS pincode TEXT;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS state TEXT;
@@ -28,7 +30,7 @@ module.exports = function createAdminUserListPage({ db, formatMinorUnits, decryp
       limit: ['10', '25', '50', '100', '500'].includes(searchParams.get('limit')) ? searchParams.get('limit') : '10',
       page: /^\d+$/.test(searchParams.get('page') || '') ? Math.max(1, Number(searchParams.get('page'))) : 1,
     };
-    if (!['API', 'WEB', 'APP'].includes(filters.userType)) filters.userType = '';
+    if (!['API', 'USER', 'RETAILER', 'DISTRIBUTOR', 'MASTER DISTRIBUTOR'].includes(filters.userType)) filters.userType = '';
     if (filters.status && !['active', 'blocked', 'pending'].includes(filters.status)) filters.status = '';
     const validDate = (value) => {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -42,6 +44,7 @@ module.exports = function createAdminUserListPage({ db, formatMinorUnits, decryp
     const where = ["u.role = 'user'", deletedOnly ? 'u.deleted_at IS NOT NULL' : 'u.deleted_at IS NULL'];
     const values = [];
     const add = (value) => { values.push(value); return `$${values.length}`; };
+    if (filters.userType) where.push(`upper(COALESCE(u.user_type, 'API')) = ${add(filters.userType)}`);
     if (filters.status) where.push(`u.status = ${add(filters.status)}`);
     if (filters.from) where.push(`u.created_at >= (${add(filters.from)}::date::timestamp AT TIME ZONE 'Asia/Kolkata')`);
     if (filters.to) where.push(`u.created_at < (((${add(filters.to)}::date + 1)::timestamp) AT TIME ZONE 'Asia/Kolkata')`);
@@ -68,6 +71,7 @@ module.exports = function createAdminUserListPage({ db, formatMinorUnits, decryp
 
     const result = await db.query(
       `SELECT u.id, u.username, u.name, COALESCE(u.business_name, '') AS business_name,
+              COALESCE(u.user_type, 'API') AS user_type, COALESCE(u.account_type, 'P2P') AS account_type,
               u.email, u.phone_ciphertext, u.status, u.created_at, u.deleted_at, u.address, u.pincode, u.state, u.city,
               u.callback_url, u.api_token, COALESCE(u.api_token_preview, '') AS api_token_preview,
               p.id AS parent_id, p.username AS parent_username, p.name AS parent_name,
@@ -80,7 +84,7 @@ module.exports = function createAdminUserListPage({ db, formatMinorUnits, decryp
 
     if (isCsvDownload) {
       const sanitize = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-      const header = ['Sr', 'User ID', 'Firm / Name', 'Parent', 'Mobile', 'Email', 'Address', 'Wallet Balance', 'Status', 'Joined', ...(deletedOnly ? ['Deleted At'] : [])].join(',') + '\r\n';
+      const header = ['Sr', 'User ID', 'Usertype', 'Firm / Name', 'Parent', 'Mobile', 'Email', 'Address', 'Wallet Balance', 'Status', 'Joined', ...(deletedOnly ? ['Deleted At'] : [])].join(',') + '\r\n';
       const csvRows = result.rows.map((user, idx) => {
         let mobile = '';
         try { mobile = decryptMobile(user.phone_ciphertext) || ''; } catch { mobile = ''; }
@@ -90,6 +94,7 @@ module.exports = function createAdminUserListPage({ db, formatMinorUnits, decryp
         return [
           sanitize(idx + 1),
           sanitize(user.username),
+          sanitize(user.user_type || 'API'),
           sanitize(user.business_name || user.name),
           sanitize(user.parent_name ? `${user.parent_name} (${user.parent_username})` : '-'),
           sanitize(mobile),
@@ -136,6 +141,11 @@ module.exports = function createAdminUserListPage({ db, formatMinorUnits, decryp
       const deletedAt = user.deleted_at ? formatCompactDate(user.deleted_at) : '-';
       const firmTitle = user.business_name || user.name || user.username;
       const personSub = user.business_name && user.name && user.business_name !== user.name ? user.name : user.username;
+      const rawUserType = String(user.user_type || 'API').trim();
+      const normalizedType = rawUserType.toUpperCase();
+      const accountType = String(user.account_type || 'P2P').trim().toUpperCase();
+      const typeLabel = normalizedType === 'USER' ? 'USER (Signup)' : `${rawUserType} - (${accountType})`;
+      const pkgLabel = normalizedType === 'USER' ? 'Consumer USER' : `Package - ${firmTitle} (${rawUserType})`;
       const initials = String(firmTitle || 'U').trim().slice(0, 2).toUpperCase();
       const parentName = user.parent_name ? `${user.parent_name} (${user.parent_username})` : '';
       const fullAddress = [user.address, user.city, user.state && user.pincode ? `${user.state} - ${user.pincode}` : (user.state || user.pincode)].filter(Boolean).join(', ');
@@ -193,13 +203,13 @@ module.exports = function createAdminUserListPage({ db, formatMinorUnits, decryp
             <div class="ul-user-meta">
               <div class="ul-firm text-truncate" title="${escapeHtml(firmTitle)}">${escapeHtml(firmTitle)}</div>
               <div class="ul-person text-truncate">${escapeHtml(personSub)}</div>
-              <div class="ul-type-tag">API - (P2P) &bull; ${escapeHtml(user.username)}</div>
+              <div class="ul-type-tag">${escapeHtml(typeLabel)} &bull; ${escapeHtml(user.username)}</div>
             </div>
           </div>
         </td>
         <td>
           <div class="ul-parent-main">${user.parent_name ? `${escapeHtml(user.parent_name)} (${escapeHtml(user.parent_username)})` : '-'}</div>
-          <div class="ul-pkg-line">Package - ${escapeHtml(firmTitle)} (API)</div>
+          <div class="ul-pkg-line">${escapeHtml(pkgLabel)}</div>
         </td>
         <td>
           <div class="ul-mob">${escapeHtml(mobile)}</div>
@@ -530,9 +540,11 @@ module.exports = function createAdminUserListPage({ db, formatMinorUnits, decryp
                 <label for="userTypeSelect">Usertype</label>
                 <select id="userTypeSelect" name="userType" class="ul-select">
                   <option value="">All Types</option>
-                  <option value="API"${sel('userType', 'API')}>API</option>
-                  <option value="WEB"${sel('userType', 'WEB')}>Web</option>
-                  <option value="APP"${sel('userType', 'APP')}>App</option>
+                  <option value="USER"${sel('userType', 'USER')}>USER</option>
+                  <option value="API"${sel('userType', 'API')}>API User</option>
+                  <option value="RETAILER"${sel('userType', 'RETAILER')}>Retailer</option>
+                  <option value="DISTRIBUTOR"${sel('userType', 'DISTRIBUTOR')}>Distributor</option>
+                  <option value="MASTER DISTRIBUTOR"${sel('userType', 'MASTER DISTRIBUTOR')}>Master Distributor</option>
                 </select>
               </div>
               <div>

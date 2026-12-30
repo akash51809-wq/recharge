@@ -104,6 +104,26 @@ const ADMIN_PANEL_MENU = [
       { label: 'Notifications', path: '/admin/settings/notifications' },
     ],
   },
+  {
+    label: 'B2C Setting',
+    path: '#',
+    icon: 'fa fa-shopping-bag',
+    alignRight: true,
+    items: [
+      { label: 'Margin', path: '/admin/b2c-setting/margin' },
+      { label: 'Referal', path: '/admin/b2c-setting/referral' },
+    ],
+  },
+  {
+    label: 'Shopping',
+    path: '#',
+    icon: 'fa fa-shopping-cart',
+    alignRight: true,
+    items: [
+      { label: 'Add product', path: '/admin/shopping/add-product' },
+      { label: 'Show products', path: '/admin/shopping/show-products' },
+    ],
+  },
 ];
 
 const ADMIN_PANEL_PAGES = new Map();

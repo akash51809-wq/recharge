@@ -358,7 +358,8 @@ module.exports = function createAdminUserAddPage({
               <div>
                 <label class="ua-lbl" for="uaUserType">Usertype <span class="req">*</span></label>
                 <select id="uaUserType" name="userType" class="ua-select" required>
-                  <option value="API">API</option>
+                  <option value="API">API User</option>
+                  <option value="USER">USER</option>
                   <option value="Retailer">Retailer</option>
                   <option value="Distributor">Distributor</option>
                   <option value="Master Distributor">Master Distributor</option>
@@ -748,8 +749,9 @@ module.exports = function createAdminUserAddPage({
     const city = String(input.city || '').trim().slice(0, 60);
     const state = String(input.state || '').trim().slice(0, 60);
     const pincode = String(input.pincode || '').trim();
-    const userType = ['API', 'Retailer', 'Distributor', 'Master Distributor'].includes(String(input.userType || '').trim())
-      ? String(input.userType).trim()
+    const rawUserType = String(input.userType || '').trim();
+    const userType = ['API', 'USER', 'Retailer', 'Distributor', 'Master Distributor'].includes(rawUserType)
+      ? rawUserType
       : 'API';
     const accountType = ['P2P', 'P2A'].includes(String(input.accountType || '').trim().toUpperCase())
       ? String(input.accountType).trim().toUpperCase()
@@ -846,9 +848,10 @@ module.exports = function createAdminUserAddPage({
 
     const hasKycInput = Boolean(panNumber || aadharNumber || gstNumber || panCardData || aadharFrontData || aadharBackData);
     const kycStatus = hasKycInput && panNumber && aadharNumber ? 'approved' : (hasKycInput ? 'pending' : 'not_submitted');
-    const rawApiToken = generateRawApiToken();
-    const apiTokenHash = hashApiToken(rawApiToken);
-    const apiTokenPreview = maskApiToken(rawApiToken);
+    const isEndUserCategory = userType === 'USER';
+    const rawApiToken = isEndUserCategory ? '' : generateRawApiToken();
+    const apiTokenHash = rawApiToken ? hashApiToken(rawApiToken) : null;
+    const apiTokenPreview = rawApiToken ? maskApiToken(rawApiToken) : '';
 
     const client = await db.connect();
     try {
